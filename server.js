@@ -255,11 +255,11 @@ async function game(a,b){
     const PRICE={light:0,dark:0,emerald:100,sunset:100,royal:100,default:0,gold:50,moon:50,fire:50};
     a.owned=a.owned||[];
     const price=own(PRICE,String(b.buy||''));
-    if(price>0&&!a.owned.includes(b.buy)){
+    if(price>0&&!isAdmin(a)&&!a.owned.includes(b.buy)){
       if(xpOf(a)-(a.spent||0)<price)throw new Fail(400,'XP yetarli emas');
       a.spent=(a.spent||0)+price;a.owned.push(b.buy);save();
     }
-    return {balance:xpOf(a)-(a.spent||0),owned:[...a.owned,...Object.keys(PRICE).filter(k=>!PRICE[k])]};
+    return {balance:xpOf(a)-(a.spent||0),owned:isAdmin(a)?Object.keys(PRICE):[...a.owned,...Object.keys(PRICE).filter(k=>!PRICE[k])]};
   }
   if(b.action==='live')return {token:await liveToken(a),level:a.level||'A2'};
   let r;
