@@ -214,27 +214,19 @@ async function liveToken(a){
   if(!r.ok){console.log('token',r.status,j.error&&j.error.message);throw new Fail(502,'Jonli suhbat ochilmadi')}
   return j.name;
 }
-const LIVE_PAGE=`<meta name=viewport content="width=device-width,initial-scale=1"><style>
-body{margin:0;height:100vh;overflow:hidden;background:linear-gradient(160deg,#1b0f3d,#0a1026 55%,#06232b);color:#fff;font:16px sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center}
-i{position:fixed;width:260px;height:260px;border-radius:50%;filter:blur(70px);opacity:.55;background:#7c4dff;top:-60px;left:-80px}i+i{background:#00c2a8;top:auto;bottom:-70px;left:auto;right:-90px}
-.g{position:relative;background:#ffffff14;border:1px solid #ffffff2e;backdrop-filter:blur(18px);border-radius:28px;padding:14px 22px;margin:24px}
-#orb{position:relative;width:170px;height:170px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#c9b6ff,#6a3df0 55%,#1fd1b9);box-shadow:0 0 60px #7c4dffaa;transition:transform .1s;font-size:56px;line-height:170px}
-button{border:0;border-radius:40px;padding:17px 28px;margin:6px;color:#fff;font-size:17px;background:#ffffff22}#go{background:linear-gradient(90deg,#7c4dff,#1fbfa8)}#end{background:#e5485dcc}
-</style><i></i><i></i><div class=g><b>AI suhbatdosh</b><div id=lv></div></div><div id=orb>🎙</div><div><p id=s style="position:relative">Tayyor bo‘lsangiz, boshlang</p><div class=g><button id=go>Boshlash</button><button id=mute hidden>🔇 Mikrofon</button><button id=end>Yakunlash</button></div></div><script>
-const q=new URLSearchParams(location.hash.slice(1));lv.textContent='Daraja '+q.get('l');end.onclick=()=>location.href='minimo://close';
-go.onclick=async()=>{go.hidden=true;s.textContent='Ulanmoqda…';try{
-const mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}});
-const inp=new AudioContext({sampleRate:16000}),out=new AudioContext({sampleRate:24000});let at=0,playing=[],off=false;
-mute.onclick=()=>{off=!off;mute.textContent=off?'🎙 Yoqish':'🔇 Mikrofon'};
+const LIVE_PAGE=`<meta name=viewport content="width=device-width"><body style="background:#111;color:#fff;font:20px sans-serif;text-align:center;padding:30px"><button id=go style="font:22px sans-serif;padding:20px">🎤 Suhbatni boshlash</button><p id=s></p><script>
+go.onclick=async()=>{go.disabled=true;try{
+const q=new URLSearchParams(location.hash.slice(1)),mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}});
+const inp=new AudioContext({sampleRate:16000}),out=new AudioContext({sampleRate:24000});let at=0,playing=[];
 const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(q.get('t')));ws.binaryType='arraybuffer';
 ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/${LIVE}',generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:'You are an English speaking partner. Learner CEFR level: '+q.get('l')+'. Speak at that level, ask one question at a time, gently correct mistakes.'}]}}}));
-ws.onclose=()=>{s.textContent='Suhbat tugadi';mute.hidden=true};
+ws.onclose=()=>s.textContent='Suhbat tugadi';
 ws.onmessage=e=>{const m=JSON.parse(typeof e.data=='string'?e.data:new TextDecoder().decode(e.data));
-if(m.setupComplete){s.textContent='Gapiring, sizni eshityapman';mute.hidden=false;const p=inp.createScriptProcessor(4096,1,1);inp.createMediaStreamSource(mic).connect(p);p.connect(inp.destination);
-p.onaudioprocess=a=>{if(ws.readyState!=1)return;const d=off?new Float32Array(4096):a.inputBuffer.getChannelData(0);orb.style.transform='scale('+(1+Math.min(.35,Math.max(...d)))+')';const b=new Uint8Array(Int16Array.from(d,v=>Math.max(-1,Math.min(1,v))*32767).buffer);ws.send(JSON.stringify({realtimeInput:{audio:{data:btoa(String.fromCharCode(...b)),mimeType:'audio/pcm;rate=16000'}}}))}}
+if(m.setupComplete){s.textContent='Gapiring…';const p=inp.createScriptProcessor(4096,1,1);inp.createMediaStreamSource(mic).connect(p);p.connect(inp.destination);
+p.onaudioprocess=a=>{if(ws.readyState!=1)return;const b=new Uint8Array(Int16Array.from(a.inputBuffer.getChannelData(0),v=>Math.max(-1,Math.min(1,v))*32767).buffer);ws.send(JSON.stringify({realtimeInput:{audio:{data:btoa(String.fromCharCode(...b)),mimeType:'audio/pcm;rate=16000'}}}))}}
 const c=m.serverContent;if(!c)return;if(c.interrupted){playing.forEach(x=>x.stop());playing=[];at=0}
 for(const part of c.modelTurn&&c.modelTurn.parts||[]){if(!part.inlineData)continue;const b=Uint8Array.from(atob(part.inlineData.data),x=>x.charCodeAt(0)),pcm=new Int16Array(b.buffer),buf=out.createBuffer(1,pcm.length,24000);buf.getChannelData(0).set(Float32Array.from(pcm,v=>v/32768));const n=out.createBufferSource();n.buffer=buf;n.connect(out.destination);at=Math.max(at,out.currentTime);n.start(at);at+=buf.duration;playing.push(n);n.onended=()=>playing=playing.filter(x=>x!==n)}}
-}catch(e){s.textContent='Xato: '+e.message;go.hidden=false}}
+}catch(e){s.textContent='Xato: '+e.message;go.disabled=false}}
 </script>`;
 const TOPICS=['Describe your favourite place.','What would you change about your school?','Do you prefer books or films? Why?','Tell me about a person you admire.'];
 function newQuestions(type){
@@ -269,38 +261,6 @@ async function game(a,b){
     }
     return {balance:xpOf(a)-(a.spent||0),owned:isAdmin(a)?Object.keys(PRICE):[...a.owned,...Object.keys(PRICE).filter(k=>!PRICE[k])]};
   }
-  if(b.action==='study'){
-    const topic=clean(b.topic,200),pod=b.kind==='podcast';
-    if(!topic)throw new Fail(400,'Mavzu yozing');
-    quota(a);
-    const ask=pod?'Write a 10-line English podcast dialogue between two hosts':'Create 10 English vocabulary or grammar flashcards';
-    const t=await gemini({contents:[{role:'user',parts:[{text:ask+' about "'+topic+'" for CEFR level '+(a.level||'A2')+'. Return a JSON array of {"f":"'+(pod?'spoken line':'English term')+'","b":"'+(pod?'Uzbek translation':'Uzbek meaning and one English example')+'"}.'}]}],generationConfig:{responseMimeType:'application/json'}},LITE);
-    let list;try{list=JSON.parse(t)}catch(e){}
-    if(!Array.isArray(list))throw new Fail(502,'AI javobi buzildi, qayta urinib ko\'ring');
-    return {items:list.slice(0,20).map(x=>({f:clean(obj(x).f,300),b:clean(obj(x).b,400)})).filter(x=>x.f)};
-  }
-  if(b.action==='words'){
-    const lv=a.level||'A2',day=today();db.words=db.words||{};
-    let w=db.words[lv];
-    if(!w||w.day!==day){
-      const used=(w&&w.used)||[];
-      const t=await gemini({contents:[{role:'user',parts:[{text:'Give 40 random useful English words for CEFR level '+lv+'. Do not use: '+used.join(', ')+'. Return a JSON array of {"f":"word","b":"Uzbek meaning and one short English example"}.'}]}],generationConfig:{responseMimeType:'application/json'}},LITE);
-      let list;try{list=JSON.parse(t)}catch(e){}
-      const seen=new Set(used),items=(Array.isArray(list)?list:[]).map(x=>({f:clean(obj(x).f,60),b:clean(obj(x).b,300)})).filter(x=>x.f&&!seen.has(x.f.toLowerCase())&&seen.add(x.f.toLowerCase())).slice(0,25);
-      if(items.length<25)throw new Fail(502,'So\'zlar tayyor bo\'lmadi, qayta urinib ko\'ring');
-      w=db.words[lv]={day,items,used:[...seen].slice(-600)};save();
-    }
-    return {day,items:w.items};
-  }
-  if(b.action==='subs'){
-    const url=String(b.url||'').slice(0,1000);db.subs=db.subs||{};
-    const key=sha(url);if(db.subs[key])return {items:db.subs[key]};
-    quota(a);
-    const items=await transcribe(url);
-    const keys=Object.keys(db.subs);if(keys.length>=200)delete db.subs[keys[0]];
-    db.subs[key]=items;save();return {items};
-  }
-  if(b.action==='certs')return {certs:certificates(a)};
   if(b.action==='live')return {token:await liveToken(a),level:a.level||'A2'};
   let r;
   if(b.action==='find'||b.action==='invite'){
@@ -313,7 +273,7 @@ async function game(a,b){
   }
   const me=r.p.find(p=>p.uid===uid);if(!me)throw new Fail(403,'Bu sizning o\'yiningiz emas');
   if(r.p[0]===me)r.seen=now;
-  if(r.open&&r.p.length===1&&now-r.ts>=15000)r.p.push({bot:true,name:'Mnemo bot',t:now,plan:Array.from({length:5},()=>crypto.randomInt(10)<6)});
+  if(r.open&&r.p.length===1&&now-r.ts>=15000)r.p.push({bot:true,name:'Mnemo bot'});
   if(b.action==='answer'&&me.score===undefined&&!me.busy&&r.p.length===2){
     me.busy=true;
     try{
@@ -323,66 +283,12 @@ async function game(a,b){
       const bot=r.p.find(p=>p.bot);
       if(bot){
         if(r.type==='speaking'){const text=await gemini({contents:[{role:'user',parts:[{text:'Answer like an average student, 3 sentences: '+r.qs[0].q+' CEFR level: '+r.level}]}]},LITE);Object.assign(bot,{score:50+crypto.randomInt(36),note:clean(text,600)})}
-        else bot.score=bot.plan.filter(Boolean).length*20;
+        else bot.score=crypto.randomInt(2,6)*20;
       }
     }finally{me.busy=false}
   }
-  if(b.action==='progress'&&r.type!=='speaking'&&Array.isArray(b.answers)&&r.p.length===2){
-    const list=b.answers.slice(0,r.qs.length);
-    me.prog={n:list.length,score:list.filter((x,i)=>x===r.qs[i].right).length*20};
-  }
-  // o'yin davomidagi holat; bot har 5 soniyada bitta savolga javob beradi
-  const live=p=>{
-    if(p.bot&&r.type!=='speaking'){const n=Math.min(5,Math.floor((now-p.t)/5000));return {n,score:p.plan.slice(0,n).filter(Boolean).length*20}}
-    return p.score!==undefined?{n:r.qs.length,score:p.score}:p.prog||{n:0,score:0};
-  };
   const done=r.p.length===2&&r.p.every(p=>p.score!==undefined);
-  return {id:r.id,type:r.type,ready:r.p.length===2,done,mine:me.score!==undefined,questions:r.p.length===2?r.qs.map(q=>({q:q.q,options:q.options||[]})):[],players:r.p.map(p=>({name:p.name,me:p===me,score:done?p.score:0,live:live(p),note:done?p.note||'':''}))};
-}
-
-// ---------- Podkast subtitri ----------
-// faqat ochiq internetdagi https manzillar (ichki tarmoqqa so'rov yubormaslik uchun)
-async function publicUrl(u){
-  const x=new URL(u);
-  const list=x.protocol==='https:'?await require('dns').promises.lookup(x.hostname,{all:true}):[];
-  if(!list.length||list.some(i=>i.family===4?/^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(i.address):!/^[23]/.test(i.address)))throw new Fail(400,'Manzil noto\'g\'ri');
-  return x.href;
-}
-async function transcribe(url){
-  const MAX=4e6;let r;
-  for(let hop=0;hop<8;hop++){
-    r=await fetch(await publicUrl(url),{redirect:'manual',headers:{Range:'bytes=0-'+(MAX-1)},signal:AbortSignal.timeout(60000)});
-    const next=r.headers.get('location');if(r.status<300||r.status>399||!next)break;url=new URL(next,url).href;
-  }
-  if(!r.ok)throw new Fail(502,'Audio yuklanmadi');
-  const parts=[];let size=0;
-  for await(const c of r.body){parts.push(c);size+=c.length;if(size>=MAX)break}
-  const t=await gemini({contents:[{role:'user',parts:[{text:'Transcribe this audio. Return a JSON array of {"s":start time in seconds,"t":"one sentence"}.'},{inlineData:{mimeType:'audio/mpeg',data:Buffer.concat(parts).subarray(0,MAX).toString('base64')}}]}],generationConfig:{responseMimeType:'application/json'}},['gemini-3.5-flash-lite']);
-  let list;try{list=JSON.parse(t)}catch(e){}
-  if(!Array.isArray(list))throw new Fail(502,'Subtitr tayyor bo\'lmadi');
-  return list.slice(0,300).map(x=>({s:Number(obj(x).s)||0,t:clean(obj(x).t,300)}));
-}
-
-// ---------- Sertifikat ----------
-// foiz = tugatilgan darslar ulushi x birinchi urinishdagi aniqlik
-function certificates(a){
-  db.certs=db.certs||{};
-  const done=new Set((a.p&&a.p.done)||[]),out=[];
-  for(const c of db.courses){
-    const keys=(Array.isArray(c.lessons)?c.lessons:[]).map(keyOf);if(!keys.length)continue;
-    const marks=Object.entries(a.seen||{}).filter(([id])=>keys.includes(id.slice(0,id.lastIndexOf(':')))).map(([,v])=>v);
-    const progress=keys.filter(k=>done.has(k)).length/keys.length,accuracy=marks.length?marks.reduce((x,y)=>x+y,0)/marks.length:1;
-    const percent=Math.floor(progress*accuracy*100),tier=percent>=100?100:percent>=80?80:percent>=50?50:0;
-    const course=clean(c.title||c.name||'Kurs',120),id=sha(a.id+':'+course).slice(0,16);
-    if(tier){db.certs[id]={name:profile(a).name,course,percent,tier,day:new Date().toISOString().slice(0,10)};later()}
-    out.push({course,percent,tier,id:tier?id:'',progress:Math.round(progress*100),accuracy:Math.round(accuracy*100)});
-  }
-  return out;
-}
-function certPage(c){
-  const e=s=>String(s).replace(/[&<>"]/g,x=>'&#'+x.charCodeAt(0)+';');
-  const color=c.tier===100?'#c99700':c.tier===80?'#6a3df0':'#1f8f75';
-  return `<meta charset=utf-8><meta name=viewport content="width=device-width"><body style="margin:0;padding:16px;background:#f4f2fb;font-family:Georgia,serif;text-align:center"><div style="max-width:720px;margin:auto;background:#fff;border:10px double ${color};border-radius:18px;padding:36px 20px"><div style="letter-spacing:6px;color:${color}">MNEMO AI</div><h1>SERTIFIKAT</h1><h2 style="color:${color}">${e(c.name)}</h2><p>quyidagi kursni o‘zlashtirdi</p><h3>${e(c.course)}</h3><div style="font-size:56px;color:${color}">${c.percent}%</div><p>${c.tier}% daraja • ${c.day}</p></div>`;
+  return {id:r.id,type:r.type,ready:r.p.length===2,done,mine:me.score!==undefined,questions:r.p.length===2?r.qs.map(q=>({q:q.q,options:q.options||[]})):[],players:r.p.map(p=>({name:p.name,me:p===me,score:done?p.score:0,note:done?p.note||'':''}))};
 }
 
 // ---------- API ----------
@@ -486,10 +392,6 @@ http.createServer((req,res)=>{
   req.on('data',d=>{size+=d.length;if(size>limit)return req.destroy();chunks.push(d)});
   req.on('end',async()=>{
     try{
-      if(u.pathname==='/cert'){
-        const c=own(db.certs||{},u.searchParams.get('id')||'');
-        return c?send(res,200,certPage(c),'text/html'):send(res,404,'Sertifikat topilmadi','text/plain');
-      }
       if(u.pathname==='/live')return send(res,200,LIVE_PAGE,'text/html');
       if(u.pathname==='/game'){
         const c=(u.searchParams.get('c')||'').replace(/[^a-f0-9]/g,'');
@@ -497,7 +399,7 @@ http.createServer((req,res)=>{
       }
       if(u.pathname==='/open'){
         const c=(u.searchParams.get('c')||'').replace(/[^a-f0-9]/g,'');
-        return send(res,200,`<meta name=viewport content="width=device-width"><body style="text-align:center;padding:40px;font:20px sans-serif"><a href="minimo://admin?c=${c}">Minimo admin panelini ochish</a>`,'text/html');
+        return send(res,200,`<meta name=viewport content="width=device-width"><body style="text-align:center;padding:40px;font:20px sans-serif"><a href="minimo://admin?c=${c}">Major Mnemonika admin panelini ochish</a>`,'text/html');
       }
       const r=await handle(req,u,Buffer.concat(chunks).toString('utf8'));
       if(!r)return send(res,200,'Mnemo server ishlayapti','text/plain');
