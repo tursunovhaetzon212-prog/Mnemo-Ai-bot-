@@ -175,16 +175,16 @@ async function onUpdate(x){
   const q=x.callback_query,m=x.message;
   if(q){
     const [act,nonce]=String(q.data||'').split(':'),p=pending.get(nonce);
-    let text='So\'rov eskirgan. Ilovadan qaytadan boshlang.';
+    let text='So\'rov eskirgan. Ilovadan qaytadan boshlang.',done=false;
     if(p&&p.exp>Date.now()&&!p.uid&&p.asked===q.from.id){
       if(act==='ok'){
         const id=String(q.from.id),name=clean([q.from.first_name,q.from.last_name].filter(Boolean).join(' '),24)||'Talaba';
         db.accounts[id]=db.accounts[id]||{id,p:{},tests:{},ts:0};db.accounts[id].tgName=name;p.uid=id;save();
-        text='Tasdiqlandi. Endi ilovaga qayting.';
+        text='✅ Tasdiqlandi. Ilovaga qaytish uchun pastdagi tugmani bosing.';done=!!HOST;
       }else{pending.delete(nonce);text='Bekor qilindi.'}
     }
     await tg('answerCallbackQuery',{callback_query_id:q.id});
-    if(q.message)await tg('editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text});
+    if(q.message)await tg('editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text,...(done&&{reply_markup:{inline_keyboard:[[{text:'📱 Ilovani ochish',url:`https://${HOST}/back`}]]}})});
     return;
   }
   if(!m||!m.from||m.chat.type!=='private')return;
@@ -192,7 +192,7 @@ async function onUpdate(x){
   if(login){
     if(!p||p.exp<Date.now()||p.uid)return tg('sendMessage',{chat_id:m.chat.id,text:'So\'rov eskirgan. Ilovadan qaytadan boshlang.'});
     p.asked=m.from.id;
-    return tg('sendMessage',{chat_id:m.chat.id,text:`Mnemo AI ilovasiga kirishni tasdiqlaysizmi?\n\nIlovadagi kod: ${p.code}\n\nKod boshqacha bo'lsa yoki siz boshlamagan bo'lsangiz, "Bekor" ni bosing.`,
+    return tg('sendMessage',{chat_id:m.chat.id,text:`Major Mnemonika ilovasiga kirishni tasdiqlaysizmi?\n\nIlovadagi kod: ${p.code}\n\nKod boshqacha bo'lsa yoki siz boshlamagan bo'lsangiz, "Bekor" ni bosing.`,
       reply_markup:{inline_keyboard:[[{text:'✅ Tasdiqlash',callback_data:'ok:'+login[1]},{text:'Bekor',callback_data:'no:'+login[1]}]]}});
   }
   let text='Assalomu alaykum! Ilovada Profil bo\'limidan "Telegram orqali kirish" tugmasini bosing.\nID raqamingiz: '+m.from.id;
@@ -397,6 +397,7 @@ http.createServer((req,res)=>{
         const c=(u.searchParams.get('c')||'').replace(/[^a-f0-9]/g,'');
         return send(res,200,`<meta name=viewport content="width=device-width"><script>location.href='minimo://game?c=${c}'</script><a href="minimo://game?c=${c}">O'yinga kirish</a>`,'text/html');
       }
+      if(u.pathname==='/back')return send(res,200,`<meta name=viewport content="width=device-width"><body style="text-align:center;padding:40px;font:22px sans-serif"><a href="minimo://login">Ilovani ochish</a><script>location.href='minimo://login'</script>`,'text/html');
       if(u.pathname==='/open'){
         const c=(u.searchParams.get('c')||'').replace(/[^a-f0-9]/g,'');
         return send(res,200,`<meta name=viewport content="width=device-width"><body style="text-align:center;padding:40px;font:20px sans-serif"><a href="minimo://admin?c=${c}">Major Mnemonika admin panelini ochish</a>`,'text/html');
