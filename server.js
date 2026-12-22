@@ -90,21 +90,22 @@ function merge(old,n,allowance){
   return p;
 }
 const streakOf=days=>{const s=new Set(days||[]);let d=s.has(today())?today():today()-1,n=0;while(s.has(d)){n++;d--}return n};
-const state=a=>({...a.p,tests:a.tests||{},user:profile(a)});
+const xpOf=a=>(a.xp||0)+((a.p&&a.p.done)||[]).length*20;
+const state=a=>({xp:xpOf(a),...a.p,tests:a.tests||{},user:profile(a)});
 function board(me,legacyId){
   const keys=new Set(allLessons().map(x=>x.k));
   const list=[
-    ...Object.values(db.accounts).map(a=>({name:profile(a).name,lessons:(a.p.done||[]).filter(k=>keys.has(k)).length,secs:Object.values(a.p.secs||{}).reduce((x,y)=>x+y,0),streak:streakOf(a.p.days),me:!!me&&a.id===me.id})),
+    ...Object.values(db.accounts).map(a=>({name:profile(a).name,xp:xpOf(a),league:leagueOf(xpOf(a)),lessons:(a.p.done||[]).filter(k=>keys.has(k)).length,secs:Object.values(a.p.secs||{}).reduce((x,y)=>x+y,0),streak:streakOf(a.p.days),me:!!me&&a.id===me.id})),
     ...Object.entries(db.users).map(([id,x])=>({name:x.name||'Talaba '+id.slice(-4),lessons:x.lessons,secs:x.secs,streak:x.streak,me:!me&&id===legacyId}))
-  ].filter(x=>x.lessons>0||x.secs>0).sort((a,b)=>b.lessons-a.lessons||b.secs-a.secs).map((x,i)=>({rank:i+1,...x}));
+  ].filter(x=>x.lessons>0||x.secs>0).sort((a,b)=>(b.xp||0)-(a.xp||0)||b.lessons-a.lessons||b.secs-a.secs).map((x,i)=>({rank:i+1,...x}));
   return {total:list.length,top:list.slice(0,50),me:list.find(x=>x.me)||null};
 }
 
 // ---------- Gemini ----------
-async function gemini(body){
+async function gemini(body,models=[GEMINI_MODEL,GEMINI_FALLBACK]){
   if(!GEMINI_API_KEY)throw new Fail(503,'Serverda GEMINI_API_KEY sozlanmagan');
   let status=0,detail='';
-  for(const model of [GEMINI_MODEL,GEMINI_FALLBACK]){
+  for(const model of models){
     const r=await fetch(`${GEMINI_BASE}/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':GEMINI_API_KEY},body:JSON.stringify(body),signal:AbortSignal.timeout(280000)});
     const j=await r.json().catch(()=>({}));
     if(r.ok){
@@ -199,11 +200,103 @@ async function onUpdate(x){
   return tg('sendMessage',{chat_id:m.chat.id,text});
 }
 
+// ---------- O'yinlar ----------
+const rooms=new Map();
+const LITE=['gemini-3.5-flash-lite'],LIVE='gemini-3.8-live';
+const LEVELS=['A1','A2','B1','B2','C1','C2'];
+const leagueOf=xp=>xp>=4000?'💎 Olmos':xp>=1500?'🏆 Platina':xp>=600?'🥇 Oltin':xp>=200?'🥈 Kumush':'🥉 Bronza';
+// Daraja testi: har darajaga 2 ta savol, birinchi javob to'g'ri
+const PLACE=[['I ___ a student.','am','is','are'],['She ___ two cats.','has','have','having'],['We ___ to Samarkand last year.','went','go','gone'],['This book is ___ than that one.','better','good','best'],['I have lived here ___ 2020.','since','for','from'],['If it rains, we ___ at home.','will stay','stayed','would stay'],['If I had known, I ___ you.','would have called','will call','called'],['The bridge ___ built now.','is being','is','has'],['Hardly ___ arrived when it began.','had we','we had','we have'],['His answer was ___, so nobody was sure.','ambiguous','obvious','candid'],['___ his faults, he is loyal.','For all','Despite of','Although'],['The report was damning, to say the ___.','least','less','last']];
+async function liveToken(a){
+  quota(a);
+  const r=await fetch(GEMINI_BASE+'/v1beta/auth_tokens',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':GEMINI_API_KEY},body:JSON.stringify({uses:1,expireTime:new Date(Date.now()+6e5).toISOString(),newSessionExpireTime:new Date(Date.now()+12e4).toISOString()})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){console.log('token',r.status,j.error&&j.error.message);throw new Fail(502,'Jonli suhbat ochilmadi')}
+  return j.name;
+}
+const LIVE_PAGE=`<meta name=viewport content="width=device-width"><body style="background:#111;color:#fff;font:20px sans-serif;text-align:center;padding:30px"><button id=go style="font:22px sans-serif;padding:20px">🎤 Suhbatni boshlash</button><p id=s></p><script>
+go.onclick=async()=>{go.disabled=true;try{
+const q=new URLSearchParams(location.hash.slice(1)),mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}});
+const inp=new AudioContext({sampleRate:16000}),out=new AudioContext({sampleRate:24000});let at=0,playing=[];
+const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(q.get('t')));ws.binaryType='arraybuffer';
+ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/${LIVE}',generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:'You are an English speaking partner. Learner CEFR level: '+q.get('l')+'. Speak at that level, ask one question at a time, gently correct mistakes.'}]}}}));
+ws.onclose=()=>s.textContent='Suhbat tugadi';
+ws.onmessage=e=>{const m=JSON.parse(typeof e.data=='string'?e.data:new TextDecoder().decode(e.data));
+if(m.setupComplete){s.textContent='Gapiring…';const p=inp.createScriptProcessor(4096,1,1);inp.createMediaStreamSource(mic).connect(p);p.connect(inp.destination);
+p.onaudioprocess=a=>{if(ws.readyState!=1)return;const b=new Uint8Array(Int16Array.from(a.inputBuffer.getChannelData(0),v=>Math.max(-1,Math.min(1,v))*32767).buffer);ws.send(JSON.stringify({realtimeInput:{audio:{data:btoa(String.fromCharCode(...b)),mimeType:'audio/pcm;rate=16000'}}}))}}
+const c=m.serverContent;if(!c)return;if(c.interrupted){playing.forEach(x=>x.stop());playing=[];at=0}
+for(const part of c.modelTurn&&c.modelTurn.parts||[]){if(!part.inlineData)continue;const b=Uint8Array.from(atob(part.inlineData.data),x=>x.charCodeAt(0)),pcm=new Int16Array(b.buffer),buf=out.createBuffer(1,pcm.length,24000);buf.getChannelData(0).set(Float32Array.from(pcm,v=>v/32768));const n=out.createBufferSource();n.buffer=buf;n.connect(out.destination);at=Math.max(at,out.currentTime);n.start(at);at+=buf.duration;playing.push(n);n.onended=()=>playing=playing.filter(x=>x!==n)}}
+}catch(e){s.textContent='Xato: '+e.message;go.disabled=false}}
+</script>`;
+const TOPICS=['Describe your favourite place.','What would you change about your school?','Do you prefer books or films? Why?','Tell me about a person you admire.'];
+function newQuestions(type){
+  if(type==='speaking')return [{q:TOPICS[crypto.randomInt(TOPICS.length)]}];
+  if(type==='math')return Array.from({length:5},()=>{const a=crypto.randomInt(3,20),b=crypto.randomInt(3,20),r=a*b;return {q:a+' × '+b+' = ?',options:shuffle([r,r+a,r-b,r+10].map(String)),right:String(r)}});
+  const all=shuffle(Object.values(db.tests).flatMap(t=>t.questions)).slice(0,5);
+  if(!all.length)throw new Fail(404,'Hali test yo\'q');
+  return all.map(q=>({q:q.q,options:shuffle([...q.options]),right:q.options[q.answer]}));
+}
+async function grade(q,part){
+  const t=await gemini({contents:[{role:'user',parts:[{text:'Speaking question: '+q+'\nTranscribe the answer and grade it. Return JSON {"transcript":"","score":0-100,"feedback":"in Uzbek"}. Silence = 0.'},part]}],generationConfig:{responseMimeType:'application/json'}},LITE);
+  try{const j=JSON.parse(t);return {score:int(j.score,100),note:clean(j.transcript,600)+'\n'+clean(j.feedback,400)}}catch(e){throw new Fail(502,'Baholab bo\'lmadi, qayta yuboring')}
+}
+async function game(a,b){
+  const now=Date.now(),uid=String(a.id);
+  for(const [id,r] of rooms)if(now-r.ts>18e5)rooms.delete(id);
+  const create=type=>{const r={id:rand(8),level:a.level||'A2',type,ts:now,qs:newQuestions(type),p:[{uid,name:profile(a).name}]};rooms.set(r.id,r);return r};
+  if(b.action==='level'&&LEVELS.includes(b.level)){a.level=b.level;later()}
+  if(b.action==='test')return {test:PLACE.map(([q,...o])=>({q,options:shuffle(o)}))};
+  if(b.action==='testdone'){
+    let n=0;while(n<6&&[0,1].every(i=>Array.isArray(b.answers)&&b.answers[n*2+i]===PLACE[n*2+i][1]))n++;
+    a.level=LEVELS[Math.max(0,n-1)];later();
+  }
+  if(['me','level','testdone'].includes(b.action))return {level:a.level||'',xp:xpOf(a),league:leagueOf(xpOf(a))};
+  if(b.action==='shop'){
+    const PRICE={light:0,dark:0,emerald:100,sunset:100,royal:100,default:0,gold:50,moon:50,fire:50};
+    a.owned=a.owned||[];
+    const price=own(PRICE,String(b.buy||''));
+    if(price>0&&!a.owned.includes(b.buy)){
+      if(xpOf(a)-(a.spent||0)<price)throw new Fail(400,'XP yetarli emas');
+      a.spent=(a.spent||0)+price;a.owned.push(b.buy);save();
+    }
+    return {balance:xpOf(a)-(a.spent||0),owned:[...a.owned,...Object.keys(PRICE).filter(k=>!PRICE[k])]};
+  }
+  if(b.action==='live')return {token:await liveToken(a),level:a.level||'A2'};
+  let r;
+  if(b.action==='find'||b.action==='invite'){
+    const type=['quiz','math','speaking'].includes(b.type)?b.type:'quiz',open=b.action==='find';
+    r=open&&[...rooms.values()].find(x=>x.open&&x.type===type&&x.level===(a.level||'A2')&&x.p.length===1&&x.p[0].uid!==uid&&now-x.seen<5000);
+    if(r)r.p.push({uid,name:profile(a).name});else{r=create(type);r.open=open;r.seen=now}
+  }else{
+    r=rooms.get(String(b.id));if(!r)throw new Fail(404,'O\'yin topilmadi');
+    if(b.action==='join'&&!r.p.some(p=>p.uid===uid)){if(r.p.length>1)throw new Fail(409,'O\'yin to\'lgan');r.p.push({uid,name:profile(a).name});r.open=false}
+  }
+  const me=r.p.find(p=>p.uid===uid);if(!me)throw new Fail(403,'Bu sizning o\'yiningiz emas');
+  if(r.p[0]===me)r.seen=now;
+  if(r.open&&r.p.length===1&&now-r.ts>=15000)r.p.push({bot:true,name:'Mnemo bot'});
+  if(b.action==='answer'&&me.score===undefined&&!me.busy&&r.p.length===2){
+    me.busy=true;
+    try{
+      if(r.type==='speaking'){quota(a);Object.assign(me,await grade(r.qs[0].q,{inlineData:{mimeType:'audio/mp4',data:String(b.audio||'')}}))}
+      else me.score=r.qs.filter((q,i)=>Array.isArray(b.answers)&&b.answers[i]===q.right).length*20;
+      a.xp=(a.xp||0)+Math.round(me.score/5);later();
+      const bot=r.p.find(p=>p.bot);
+      if(bot){
+        if(r.type==='speaking'){const text=await gemini({contents:[{role:'user',parts:[{text:'Answer like an average student, 3 sentences: '+r.qs[0].q+' CEFR level: '+r.level}]}]},LITE);Object.assign(bot,{score:50+crypto.randomInt(36),note:clean(text,600)})}
+        else bot.score=crypto.randomInt(2,6)*20;
+      }
+    }finally{me.busy=false}
+  }
+  const done=r.p.length===2&&r.p.every(p=>p.score!==undefined);
+  return {id:r.id,type:r.type,ready:r.p.length===2,done,mine:me.score!==undefined,questions:r.p.length===2?r.qs.map(q=>({q:q.q,options:q.options||[]})):[],players:r.p.map(p=>({name:p.name,me:p===me,score:done?p.score:0,note:done?p.note||'':''}))};
+}
+
 // ---------- API ----------
 async function handle(req,u,body){
   const route=req.method+' '+u.pathname,k=u.searchParams.get('k')||'';
   const json=()=>{try{return obj(JSON.parse(body||'{}'))}catch(e){throw new Fail(400,'JSON xato')}};
   switch(route){
+    case 'POST /api/game':return {body:await game(needUser(req),json())};
     case 'GET /api/courses':return {body:db.courses,head:{'X-Version':db.version}};
     case 'PUT /api/courses':{
       needAdmin(req);
@@ -266,6 +359,8 @@ async function handle(req,u,body){
       const asked=a.quiz.ids.map(id=>t.questions.find(q=>q.id===id));
       if(asked.some(q=>!q))throw new Fail(409,'Test yangilangan, qaytadan boshlang');
       delete a.quiz;
+      a.seen=a.seen||{};  // faqat birinchi urinish XP beradi
+      for(const q of asked){const id=k+':'+q.id;if(!(id in a.seen)){a.seen[id]=own(given,q.id)===q.answer?1:0;a.xp=(a.xp||0)+a.seen[id]*10}}
       const review=asked.map(q=>({id:q.id,answer:q.answer,right:own(given,q.id)===q.answer,explain:q.explain}));
       const correct=review.filter(r=>r.right).length,score=Math.round(correct*100/asked.length);
       const old=own(a.tests,k)||{best:0,passed:false,tries:0};
@@ -293,10 +388,15 @@ async function handle(req,u,body){
 const send=(res,status,data,type='application/json',head={})=>{res.writeHead(status,{'Content-Type':type+'; charset=utf-8',...head});res.end(data)};
 http.createServer((req,res)=>{
   const u=new URL(req.url,'http://x'),chunks=[];let size=0;
-  const limit=u.pathname==='/api/courses'||u.pathname==='/api/admin/quiz'?8e6:u.pathname==='/api/sync'?2e6:5e5;
+  const limit=u.pathname==='/api/courses'||u.pathname==='/api/admin/quiz'?8e6:u.pathname==='/api/sync'?2e6:u.pathname==='/api/game'?4e6:5e5;
   req.on('data',d=>{size+=d.length;if(size>limit)return req.destroy();chunks.push(d)});
   req.on('end',async()=>{
     try{
+      if(u.pathname==='/live')return send(res,200,LIVE_PAGE,'text/html');
+      if(u.pathname==='/game'){
+        const c=(u.searchParams.get('c')||'').replace(/[^a-f0-9]/g,'');
+        return send(res,200,`<meta name=viewport content="width=device-width"><script>location.href='minimo://game?c=${c}'</script><a href="minimo://game?c=${c}">O'yinga kirish</a>`,'text/html');
+      }
       if(u.pathname==='/open'){
         const c=(u.searchParams.get('c')||'').replace(/[^a-f0-9]/g,'');
         return send(res,200,`<meta name=viewport content="width=device-width"><body style="text-align:center;padding:40px;font:20px sans-serif"><a href="minimo://admin?c=${c}">Minimo admin panelini ochish</a>`,'text/html');
