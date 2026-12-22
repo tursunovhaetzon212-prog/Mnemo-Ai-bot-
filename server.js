@@ -214,7 +214,7 @@ async function liveToken(a){
   if(!r.ok){console.log('token',r.status,j.error&&j.error.message);throw new Fail(502,'Jonli suhbat ochilmadi')}
   return j.name;
 }
-const LIVE_PAGE=`<meta name=viewport content="width=device-width"><body style="background:#111;color:#fff;font:20px sans-serif;text-align:center;padding:30px"><button id=go style="font:22px sans-serif;padding:20px">🎤 Suhbatni boshlash</button><p id=s></p><script>
+const LIVE_PAGE=`<meta name=viewport content="width=device-width"><body style="background:#070A1E;color:#EAEEFF;font:18px sans-serif;text-align:center;padding:48px 24px"><div style="font-size:72px">🎙️</div><h2>AI suhbatdosh</h2><p style="color:#8E9AC8">Ingliz tilida bemalol gapiring</p><button id=go style="font:600 18px sans-serif;width:100%;padding:18px;border:0;border-radius:18px;color:#fff;background:linear-gradient(90deg,#4C6FFF,#7867FF)">🎤 Suhbatni boshlash</button><p id=s></p><script>
 go.onclick=async()=>{go.disabled=true;try{
 const q=new URLSearchParams(location.hash.slice(1)),mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}});
 const inp=new AudioContext({sampleRate:16000}),out=new AudioContext({sampleRate:24000});let at=0,playing=[];
@@ -274,6 +274,17 @@ async function game(a,b){
   const me=r.p.find(p=>p.uid===uid);if(!me)throw new Fail(403,'Bu sizning o\'yiningiz emas');
   if(r.p[0]===me)r.seen=now;
   if(r.open&&r.p.length===1&&now-r.ts>=15000)r.p.push({bot:true,name:'Mnemo bot'});
+  if(b.action==='progress'&&Array.isArray(b.answers))me.ans=b.answers.slice(0,r.qs.length);
+  if(r.p.length===2){
+    r.start=r.start||now;
+    const bot=r.p.find(p=>p.bot);
+    if(bot&&!bot.seq)bot.seq=r.qs.map(()=>crypto.randomInt(10)<6);
+  }
+  const live=p=>{
+    const n=p.score!==undefined&&!p.bot?r.qs.length:p.bot?Math.min(r.qs.length,Math.floor((now-r.start)/6000)):(p.ans||[]).length;
+    const score=r.type==='speaking'?0:p.bot?p.seq.slice(0,n).filter(Boolean).length*20:p.score!==undefined?p.score:r.qs.slice(0,n).filter((q,i)=>p.ans[i]===q.right).length*20;
+    return {n:r.type==='speaking'?(p.score!==undefined?1:0):n,score};
+  };
   if(b.action==='answer'&&me.score===undefined&&!me.busy&&r.p.length===2){
     me.busy=true;
     try{
@@ -283,12 +294,12 @@ async function game(a,b){
       const bot=r.p.find(p=>p.bot);
       if(bot){
         if(r.type==='speaking'){const text=await gemini({contents:[{role:'user',parts:[{text:'Answer like an average student, 3 sentences: '+r.qs[0].q+' CEFR level: '+r.level}]}]},LITE);Object.assign(bot,{score:50+crypto.randomInt(36),note:clean(text,600)})}
-        else bot.score=crypto.randomInt(2,6)*20;
+        else bot.score=bot.seq.filter(Boolean).length*20;
       }
     }finally{me.busy=false}
   }
   const done=r.p.length===2&&r.p.every(p=>p.score!==undefined);
-  return {id:r.id,type:r.type,ready:r.p.length===2,done,mine:me.score!==undefined,questions:r.p.length===2?r.qs.map(q=>({q:q.q,options:q.options||[]})):[],players:r.p.map(p=>({name:p.name,me:p===me,score:done?p.score:0,note:done?p.note||'':''}))};
+  return {id:r.id,type:r.type,ready:r.p.length===2,done,mine:me.score!==undefined,questions:r.p.length===2?r.qs.map(q=>({q:q.q,options:q.options||[]})):[],players:r.p.map(p=>({name:p.name,me:p===me,live:r.p.length===2?live(p):null,score:done?p.score:0,note:done?p.note||'':''}))};
 }
 
 // ---------- API ----------
@@ -297,6 +308,12 @@ async function handle(req,u,body){
   const json=()=>{try{return obj(JSON.parse(body||'{}'))}catch(e){throw new Fail(400,'JSON xato')}};
   switch(route){
     case 'POST /api/game':return {body:await game(needUser(req),json())};
+    case 'GET /api/locs':return {body:{locs:needUser(req).locs||[]}};
+    case 'PUT /api/locs':{
+      const a=needUser(req),l=json().locs;
+      if(!Array.isArray(l)||l.length>100)throw new Fail(400,'Lokatsiyalar noto\'g\'ri');
+      a.locs=l.map(x=>String(x).slice(0,200));save();return {};
+    }
     case 'GET /api/courses':return {body:db.courses,head:{'X-Version':db.version}};
     case 'PUT /api/courses':{
       needAdmin(req);
