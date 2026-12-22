@@ -1,60 +1,317 @@
 const http=require('http'),fs=require('fs'),crypto=require('crypto');
-const {BOT_TOKEN,ADMIN_ID,DATA_DIR='/data',PORT=3000,RAILWAY_PUBLIC_DOMAIN:HOST}=process.env;
+const {BOT_TOKEN,ADMIN_ID,DATA_DIR='/data',PORT=3000,RAILWAY_PUBLIC_DOMAIN:HOST,GEMINI_API_KEY,
+  GEMINI_MODEL='gemini-3.8-flash',GEMINI_FALLBACK='gemini-3.5-flash-lite',AI_DAILY=40,TZ_HOURS=5,
+  TG_BASE='https://api.telegram.org',GEMINI_BASE='https://generativelanguage.googleapis.com'}=process.env;
+const PASS=70,ASK=6;
+
+// ---------- Baza ----------
 fs.mkdirSync(DATA_DIR,{recursive:true});
 const FILE=DATA_DIR+'/db.json';
-let db={courses:[],tokens:[]};
-if(fs.existsSync(FILE))db=JSON.parse(fs.readFileSync(FILE));
-db.users=db.users||{};let saveT;
-const save=()=>{fs.writeFileSync(FILE+'.tmp',JSON.stringify(db));fs.renameSync(FILE+'.tmp',FILE)};
-const codes=new Map(),rand=()=>crypto.randomBytes(24).toString('hex');
-const send=(r,s,b,t='application/json')=>{r.writeHead(s,{'Content-Type':t+'; charset=utf-8'});r.end(b)};
-http.createServer((req,res)=>{
-  const u=new URL(req.url,'http://x');let body='';
-  req.on('data',d=>{body+=d;if(body.length>1e6)req.destroy()});
-  req.on('end',()=>{try{
-    if(u.pathname==='/api/courses'&&req.method==='GET')return send(res,200,JSON.stringify(db.courses));
-    if(u.pathname==='/api/courses'&&req.method==='PUT'){
-      if(!db.tokens.includes(req.headers.authorization))return send(res,401,'{}');
-      const c=JSON.parse(body);if(!Array.isArray(c))throw 0;
-      db.courses=c;save();return send(res,200,'{}');
-    }
-    if(u.pathname==='/api/login'&&req.method==='POST'){
-      const exp=codes.get(body);codes.delete(body);
-      if(!exp||exp<Date.now())return send(res,401,'{}');
-      const token=rand();db.tokens=[...db.tokens.slice(-4),token];save();
-      return send(res,200,JSON.stringify({token}));
-    }
-    if(u.pathname==='/open'){
-      const c=(u.searchParams.get('c')||'').replace(/[^a-f0-9]/g,'');
-      return send(res,200,`<meta name=viewport content="width=device-width"><body style="text-align:center;padding:40px;font:20px sans-serif"><a href="minimo://admin?c=${c}">Minimo admin panelini ochish</a>`,'text/html');
-    }
-    if(u.pathname==='/api/stats'&&req.method==='POST'){
-      const b=JSON.parse(body),id=String(b.id||'');
-      if(!/^[\w-]{8,64}$/.test(id))return send(res,400,'{}');
-      const now=Date.now(),old=db.users[id];
-      if(old&&now-old.ts<3000)return send(res,200,'{}');
-      const num=(v,m)=>Math.max(0,Math.min(m,Math.floor(Number(v)||0)));
-      db.users[id]={name:String(b.name||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,24),lessons:num(b.lessons,100000),secs:num(b.secs,1e8),streak:num(b.streak,5000),ts:now};
-      clearTimeout(saveT);saveT=setTimeout(save,2000);
-      return send(res,200,'{}');
-    }
-    if(u.pathname==='/api/leaderboard'&&req.method==='GET'){
-      const me=u.searchParams.get('id')||'';
-      const list=Object.entries(db.users).map(([id,x])=>({id,...x})).filter(x=>x.lessons>0||x.secs>0)
-        .sort((a,b)=>b.lessons-a.lessons||b.secs-a.secs)
-        .map((x,i)=>({rank:i+1,name:x.name||'Talaba '+x.id.slice(-4),lessons:x.lessons,secs:x.secs,streak:x.streak,me:x.id===me}));
-      return send(res,200,JSON.stringify({total:list.length,top:list.slice(0,50),me:list.find(x=>x.me)||null}));
-    }
-    send(res,200,'Mnemo server ishlayapti','text/plain');
-  }catch(e){send(res,400,'{}')}});
-}).listen(PORT);
-const tg=(m,b)=>fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${m}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
-(async()=>{let offset=0;for(;;){try{
-  const r=await tg('getUpdates',{offset,timeout:30});
-  if(!r.ok)throw new Error(r.description);
-  for(const x of r.result){offset=x.update_id+1;const m=x.message;if(!m)continue;
-    let text='ID raqamingiz: '+m.from.id;
-    if(String(m.from.id)===ADMIN_ID){const c=rand();codes.set(c,Date.now()+3e5);text=`Admin panel (5 daqiqa):\nhttps://${HOST}/open?c=${c}`}
-    await tg('sendMessage',{chat_id:m.chat.id,text});
+let db={courses:[],tokens:[]},saveT=null;
+const backups=()=>fs.readdirSync(DATA_DIR).filter(f=>/^backup-\d+\.json$/.test(f)).sort();
+if(fs.existsSync(FILE)){
+  try{db=JSON.parse(fs.readFileSync(FILE))}catch(e){
+    // Buzilgan bazani saqlab qo'yib, oxirgi zaxira nusxadan tiklaymiz
+    fs.renameSync(FILE,FILE+'.broken-'+Date.now());
+    const last=backups().pop();
+    if(last)db=JSON.parse(fs.readFileSync(DATA_DIR+'/'+last));
+    console.log('db.json buzilgan, tiklandi: '+(last||'zaxira yo\'q'));
   }
+}
+for(const k of ['users','accounts','sessions','tests','ai','usage'])db[k]=db[k]||{};
+db.version=db.version||1;
+const save=()=>{clearTimeout(saveT);saveT=null;fs.writeFileSync(FILE+'.tmp',JSON.stringify(db));fs.renameSync(FILE+'.tmp',FILE)};
+const later=()=>{if(!saveT)saveT=setTimeout(save,2000)};
+const backup=()=>{fs.writeFileSync(DATA_DIR+'/backup-'+Date.now()+'.json',JSON.stringify(db));backups().slice(0,-30).forEach(f=>fs.unlinkSync(DATA_DIR+'/'+f))};
+for(const sig of ['SIGTERM','SIGINT'])process.on(sig,()=>{if(saveT)save();process.exit(0)});
+
+// ---------- Yordamchilar ----------
+const rand=(n=24)=>crypto.randomBytes(n).toString('hex');
+const sha=s=>crypto.createHash('sha256').update(String(s)).digest('hex');
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k)?o[k]:undefined;
+const safeKey=k=>typeof k==='string'&&k.length>0&&k.length<=200&&!(k in {});
+const obj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
+const int=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v)||0)));
+const clean=(s,n)=>String(s||'').replace(/[\u0000-\u0008\u000b-\u001f<>]/g,'').trim().slice(0,n);
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=crypto.randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+const today=()=>Math.floor((Date.now()+TZ_HOURS*36e5)/864e5);
+class Fail extends Error{constructor(status,msg){super(msg);this.status=status}}
+
+const ytId=l=>(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/.exec(l.youtube||'')||[])[1];
+const driveId=l=>(/(?:\/d\/|id=)([\w-]{20,})/.exec(l.drive||'')||[])[1];
+const keyOf=l=>ytId(l)||driveId(l)||l.title||'';
+const allLessons=()=>db.courses.flatMap(c=>Array.isArray(c.lessons)?c.lessons.map(l=>({c,l,k:keyOf(l)})):[]);
+const findLesson=k=>{const x=allLessons().find(x=>x.k===k);if(!x)throw new Fail(404,'Dars topilmadi');return x};
+
+// ---------- Sessiya ----------
+const userOf=req=>{const s=own(db.sessions,sha(req.headers.authorization||''));return s?own(db.accounts,s.uid):undefined};
+const needUser=req=>{const a=userOf(req);if(!a)throw new Fail(401,'Telegram orqali kiring');return a};
+const isAdmin=a=>!!a&&String(a.id)===String(ADMIN_ID);
+const canAdmin=req=>db.tokens.includes(req.headers.authorization)||isAdmin(userOf(req));
+const needAdmin=req=>{if(!canAdmin(req))throw new Fail(401,'Admin huquqi kerak')};
+const profile=a=>({id:a.id,name:(a.p&&a.p.name&&a.p.name[0])||a.tgName,admin:isAdmin(a)});
+
+// ---------- O'quv natijalari ----------
+// Bir nechta telefondan kelgan ma'lumot birlashtiriladi, hech biri ikkinchisini o'chirmaydi
+function merge(old,n,allowance){
+  const p={done:[...(old.done||[])],fav:{...old.fav},notes:{...old.notes},pos:{...old.pos},cov:{...old.cov},secs:{...old.secs},days:[],day:{...old.day},last:old.last,name:old.name,goal:old.goal};
+  const done=new Set(p.done);
+  for(const k of Array.isArray(n.done)?n.done:[])if(safeKey(k)&&done.size<3000)done.add(k);
+  p.done=[...done];
+  // [qiymat, vaqt]: oxirgi o'zgartirilgani qoladi
+  const newer=(a,b,f)=>Array.isArray(b)&&Number.isFinite(b[1])&&(!a||b[1]>a[1])?[f(b[0]),Math.min(b[1],Date.now()+864e5)]:a;
+  const lww=(name,f)=>{for(const [k,v] of Object.entries(obj(n[name])))if(safeKey(k)&&(own(p[name],k)||Object.keys(p[name]).length<3000)){const r=newer(own(p[name],k),v,f);if(r)p[name][k]=r}};
+  lww('fav',v=>v?1:0);lww('notes',v=>String(v).slice(0,4000));lww('pos',v=>int(v,1e6));
+  for(const [k,v] of Object.entries(obj(n.cov))){
+    if(!safeKey(k)||typeof v!=='string'||!/^[01]{1,4000}$/.test(v))continue;
+    const a=own(p.cov,k)||'';let r='';
+    for(let i=0;i<Math.max(a.length,v.length);i++)r+=a[i]==='1'||v[i]==='1'?'1':'0';
+    if(own(p.cov,k)||Object.keys(p.cov).length<3000)p.cov[k]=r;
+  }
+  // Har telefon o'z soniyalarini sanaydi; umumiy vaqt haqiqiy vaqtdan tez o'sa olmaydi
+  let room=allowance;
+  for(const [d,v] of Object.entries(obj(n.secs))){
+    if(!safeKey(d)||(!own(p.secs,d)&&Object.keys(p.secs).length>=50))continue;
+    const have=own(p.secs,d)||0,add=Math.min(room,Math.max(0,int(v,1e8)-have));
+    p.secs[d]=have+add;room-=add;
+  }
+  const t=today();
+  p.days=[...new Set([...(old.days||[]),...(Array.isArray(n.days)?n.days:[])])].filter(d=>Number.isInteger(d)&&d>t-800&&d<=t+1).sort((a,b)=>a-b);
+  for(const [d,devs] of Object.entries(obj(n.day))){
+    if(Math.abs(Number(d)-t)>1)continue;
+    const cur={...own(p.day,d)};
+    for(const [id,v] of Object.entries(obj(devs)).slice(0,50))if(safeKey(id))cur[id]=Math.max(own(cur,id)||0,int(v,86400));
+    p.day[d]=cur;
+  }
+  for(const d of Object.keys(p.day))if(Number(d)<t-2)delete p.day[d];
+  if(Array.isArray(n.last)&&n.last.length===3&&(!p.last||n.last[2]>p.last[2]))p.last=[clean(n.last[0],200),clean(n.last[1],200),Math.min(Number(n.last[2])||0,Date.now()+864e5)];
+  p.name=newer(p.name,n.name,v=>clean(v,24));
+  p.goal=newer(p.goal,n.goal,v=>int(v,600));
+  return p;
+}
+const streakOf=days=>{const s=new Set(days||[]);let d=s.has(today())?today():today()-1,n=0;while(s.has(d)){n++;d--}return n};
+const state=a=>({...a.p,tests:a.tests||{},user:profile(a)});
+function board(me,legacyId){
+  const keys=new Set(allLessons().map(x=>x.k));
+  const list=[
+    ...Object.values(db.accounts).map(a=>({name:profile(a).name,lessons:(a.p.done||[]).filter(k=>keys.has(k)).length,secs:Object.values(a.p.secs||{}).reduce((x,y)=>x+y,0),streak:streakOf(a.p.days),me:!!me&&a.id===me.id})),
+    ...Object.entries(db.users).map(([id,x])=>({name:x.name||'Talaba '+id.slice(-4),lessons:x.lessons,secs:x.secs,streak:x.streak,me:!me&&id===legacyId}))
+  ].filter(x=>x.lessons>0||x.secs>0).sort((a,b)=>b.lessons-a.lessons||b.secs-a.secs).map((x,i)=>({rank:i+1,...x}));
+  return {total:list.length,top:list.slice(0,50),me:list.find(x=>x.me)||null};
+}
+
+// ---------- Gemini ----------
+async function gemini(body){
+  if(!GEMINI_API_KEY)throw new Fail(503,'Serverda GEMINI_API_KEY sozlanmagan');
+  let status=0,detail='';
+  for(const model of [GEMINI_MODEL,GEMINI_FALLBACK]){
+    const r=await fetch(`${GEMINI_BASE}/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':GEMINI_API_KEY},body:JSON.stringify(body),signal:AbortSignal.timeout(280000)});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){
+      const text=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join('').trim();
+      if(text)return text;
+      status=502;detail='bo\'sh javob';continue;
+    }
+    status=r.status;detail=(j.error&&j.error.message)||'';
+    console.log('Gemini',model,status,detail);
+    if(![404,429,500,503].includes(status))break;
+  }
+  throw new Fail(502,status===429?'AI limiti tugadi, keyinroq urinib ko\'ring':'AI javob bermadi ('+status+')');
+}
+function quota(a){
+  if(isAdmin(a))return;
+  let u=own(db.usage,a.id);
+  if(!u||u.day!==today())u=db.usage[a.id]={day:today(),n:0};
+  if(u.n>=Number(AI_DAILY))throw new Fail(429,'Bugungi AI limiti tugadi. Ertaga davom eting.');
+  u.n++;later();
+}
+const running=new Map();
+// Konspekt bir marta yoziladi va saqlanadi: test va savol-javob shundan foydalanadi
+function summary(k,instructions,force){
+  const have=own(db.ai,k);
+  if(have&&!force)return Promise.resolve(have.summary);
+  if(running.has(k))return running.get(k);
+  const {c,l}=findLesson(k),yt=ytId(l),note=clean(instructions,3000);
+  if(!yt&&!l.about&&!note)throw new Fail(400,'AI bu darsni ko\'ra olmaydi: YouTube havolasi yoki dars tushuntirishi kerak');
+  const text=`Kurs: ${c.title}\nDars: ${l.title||''}\nTushuntirish: ${l.about||'-'}\nUstozning ko'rsatmasi: ${note||'-'}\n\n`+
+    (yt?'Videoni diqqat bilan ko\'rib chiq. ':'')+'Shu dars uchun o\'zbek tilida batafsil, o\'qituvchi uslubida konspekt yoz: asosiy g\'oya, mavzular ketma-ket'+(yt?' (vaqti bilan, masalan 03:15)':'')+', atamalar izohi, misollar va oxirida eslab qolish kerak bo\'lgan 5 ta fikr. Faqat darsda bor yoki unga bevosita tegishli to\'g\'ri ma\'lumot yoz. Sarlavhalar uchun "## ", ro\'yxat uchun "- " ishlat.';
+  const parts=yt?[{file_data:{file_uri:'https://www.youtube.com/watch?v='+yt}},{text}]:[{text}];
+  const job=gemini({contents:[{role:'user',parts}],...(yt?{generationConfig:{mediaResolution:'MEDIA_RESOLUTION_LOW'}}:{})})
+    .then(s=>{db.ai[k]={summary:s,ts:Date.now()};save();return s}).finally(()=>running.delete(k));
+  running.set(k,job);return job;
+}
+function questions(list){
+  if(!Array.isArray(list))throw new Fail(400,'Savollar noto\'g\'ri');
+  return list.slice(0,30).map(x=>{
+    const q=clean(x&&x.q,600),options=(Array.isArray(x&&x.options)?x.options:[]).map(o=>clean(o,300)),answer=Number(x&&x.answer);
+    if(!q||options.length!==4||options.some(o=>!o)||![0,1,2,3].includes(answer))throw new Fail(400,'Har savolda 4 ta javob va bitta to\'g\'risi bo\'lishi kerak');
+    return {id:/^[a-f0-9]{8}$/.test(x.id)?x.id:rand(4),q,options,answer,explain:clean(x.explain,1200)};
+  });
+}
+async function draft(k,instructions){
+  const s=await summary(k,instructions,false),note=clean(instructions,3000);
+  const Q={type:'OBJECT',properties:{q:{type:'STRING'},options:{type:'ARRAY',items:{type:'STRING'}},answer:{type:'INTEGER'},explain:{type:'STRING'}},required:['q','options','answer','explain']};
+  const out=await gemini({contents:[{role:'user',parts:[{text:`Dars konspekti:\n${s}\n\nUstozning ko'rsatmasi: ${note||'-'}\n\nShu dars bo'yicha o'zbek tilida 12 ta test savoli tuz. Har birida aynan 4 ta javob, faqat bittasi to'g'ri. "answer" — to'g'ri javobning tartib raqami (0 dan 3 gacha). Yodlashni emas, tushunishni tekshir. "explain" da nega shu javob to'g'ri ekanini sodda tushuntir. Har savolni yuborishdan oldin to'g'ri javobni qayta tekshir.`}]}],
+    generationConfig:{responseMimeType:'application/json',responseSchema:{type:'ARRAY',items:Q}}});
+  try{return questions(JSON.parse(out))}catch(e){throw new Fail(502,'AI testni noto\'g\'ri tuzdi, qayta urinib ko\'ring')}
+}
+async function chat(a,k,messages){
+  findLesson(k);
+  const list=(Array.isArray(messages)?messages:[]).slice(-10).map(m=>({role:m&&m.role==='model'?'model':'user',parts:[{text:clean(m&&m.text,1500)}]})).filter(m=>m.parts[0].text);
+  while(list.length&&list[0].role==='model')list.shift();
+  if(!list.length||list[list.length-1].role!=='user')throw new Fail(400,'Savol yozing');
+  quota(a);
+  const s=await summary(k,'',false);
+  return gemini({systemInstruction:{parts:[{text:'Sen Mnemo AI platformasidagi sabrli ustozsan. Faqat quyidagi dars va uning mavzusi bo\'yicha javob ber; boshqa mavzu so\'ralsa, muloyimlik bilan darsga qaytar. Foydalanuvchi yozgan tilda, sodda va qisqa tushuntir, kerak bo\'lsa misol keltir. Bilmasang, ochiq ayt.\n\nDARS KONSPEKTI:\n'+s}]},contents:list});
+}
+
+// ---------- Telegram ----------
+const tg=(m,b)=>fetch(`${TG_BASE}/bot${BOT_TOKEN}/${m}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(45000)}).then(r=>r.json());
+let botName='';
+const botUser=async()=>{if(!botName){const r=await tg('getMe',{});if(!r.ok)throw new Fail(503,'Telegram bot ishlamayapti');botName=r.result.username}return botName};
+const pending=new Map(),codes=new Map();
+async function onUpdate(x){
+  const q=x.callback_query,m=x.message;
+  if(q){
+    const [act,nonce]=String(q.data||'').split(':'),p=pending.get(nonce);
+    let text='So\'rov eskirgan. Ilovadan qaytadan boshlang.';
+    if(p&&p.exp>Date.now()&&!p.uid&&p.asked===q.from.id){
+      if(act==='ok'){
+        const id=String(q.from.id),name=clean([q.from.first_name,q.from.last_name].filter(Boolean).join(' '),24)||'Talaba';
+        db.accounts[id]=db.accounts[id]||{id,p:{},tests:{},ts:0};db.accounts[id].tgName=name;p.uid=id;save();
+        text='Tasdiqlandi. Endi ilovaga qayting.';
+      }else{pending.delete(nonce);text='Bekor qilindi.'}
+    }
+    await tg('answerCallbackQuery',{callback_query_id:q.id});
+    if(q.message)await tg('editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text});
+    return;
+  }
+  if(!m||!m.from||m.chat.type!=='private')return;
+  const login=/^\/start login_([a-f0-9]{32})$/.exec(m.text||''),p=login&&pending.get(login[1]);
+  if(login){
+    if(!p||p.exp<Date.now()||p.uid)return tg('sendMessage',{chat_id:m.chat.id,text:'So\'rov eskirgan. Ilovadan qaytadan boshlang.'});
+    p.asked=m.from.id;
+    return tg('sendMessage',{chat_id:m.chat.id,text:`Mnemo AI ilovasiga kirishni tasdiqlaysizmi?\n\nIlovadagi kod: ${p.code}\n\nKod boshqacha bo'lsa yoki siz boshlamagan bo'lsangiz, "Bekor" ni bosing.`,
+      reply_markup:{inline_keyboard:[[{text:'✅ Tasdiqlash',callback_data:'ok:'+login[1]},{text:'Bekor',callback_data:'no:'+login[1]}]]}});
+  }
+  let text='Assalomu alaykum! Ilovada Profil bo\'limidan "Telegram orqali kirish" tugmasini bosing.\nID raqamingiz: '+m.from.id;
+  if(String(m.from.id)===ADMIN_ID){const c=rand();codes.set(c,Date.now()+3e5);text=`Yangi ilovada Telegram orqali kirsangiz, admin paneli o'zi ochiladi.\nEski ilova uchun havola (5 daqiqa):\nhttps://${HOST}/open?c=${c}`}
+  return tg('sendMessage',{chat_id:m.chat.id,text});
+}
+
+// ---------- API ----------
+async function handle(req,u,body){
+  const route=req.method+' '+u.pathname,k=u.searchParams.get('k')||'';
+  const json=()=>{try{return obj(JSON.parse(body||'{}'))}catch(e){throw new Fail(400,'JSON xato')}};
+  switch(route){
+    case 'GET /api/courses':return {body:db.courses,head:{'X-Version':db.version}};
+    case 'PUT /api/courses':{
+      needAdmin(req);
+      let c;try{c=JSON.parse(body)}catch(e){throw new Fail(400,'JSON xato')}
+      if(!Array.isArray(c)||!c.every(x=>x&&typeof x==='object'&&!Array.isArray(x)))throw new Fail(400,'Kurslar noto\'g\'ri');
+      const v=req.headers['x-version'];
+      if(v&&Number(v)!==db.version)return {status:409,head:{'X-Version':db.version}};
+      backup();db.courses=c;db.version++;save();return {head:{'X-Version':db.version}};
+    }
+    case 'POST /api/login':{
+      const exp=codes.get(body);codes.delete(body);
+      if(!exp||exp<Date.now())throw new Fail(401,'Havola eskirgan');
+      const token=rand();db.tokens=[...db.tokens.slice(-4),token];save();return {body:{token}};
+    }
+    case 'POST /api/auth/start':{
+      for(const [n,p] of pending)if(p.exp<Date.now())pending.delete(n);
+      if(pending.size>=2000)throw new Fail(429,'Birozdan keyin urinib ko\'ring');
+      const name=await botUser(),nonce=rand(16),code=String(crypto.randomInt(1000,10000));
+      pending.set(nonce,{code,exp:Date.now()+6e5});
+      return {body:{nonce,code,link:`https://t.me/${name}?start=login_${nonce}`}};
+    }
+    case 'POST /api/auth/poll':{
+      const {nonce}=json(),p=pending.get(nonce);
+      if(!p||p.exp<Date.now())throw new Fail(410,'So\'rov eskirgan');
+      if(!p.uid)return {status:202};
+      pending.delete(nonce);
+      const token=rand(),mine=Object.entries(db.sessions).filter(([,s])=>s.uid===p.uid).sort((a,b)=>a[1].ts-b[1].ts);
+      mine.slice(0,-19).forEach(([h])=>delete db.sessions[h]);
+      db.sessions[sha(token)]={uid:p.uid,ts:Date.now()};save();
+      return {body:{token,user:profile(db.accounts[p.uid])}};
+    }
+    case 'POST /api/auth/logout':{delete db.sessions[sha(req.headers.authorization||'')];later();return {}}
+    case 'POST /api/sync':{
+      const a=needUser(req),b=json();
+      a.p=merge(a.p||{},obj(b.state),a.ts?Math.ceil((Date.now()-a.ts)/1000)+120:360000);a.ts=Date.now();
+      if(safeKey(b.legacy))delete db.users[b.legacy];
+      later();return {body:state(a)};
+    }
+    case 'POST /api/stats':{ // eski ilova uchun
+      const b=json(),id=String(b.id||'');
+      if(!/^[\w-]{8,64}$/.test(id))throw new Fail(400,'id xato');
+      const now=Date.now(),old=own(db.users,id);
+      if(old&&now-old.ts<3000)return {};
+      const max=old?old.secs+Math.ceil((now-old.ts)/1000)+120:360000;
+      db.users[id]={name:clean(b.name,24),lessons:int(b.lessons,allLessons().length),secs:int(b.secs,max),streak:int(b.streak,5000),ts:now};
+      later();return {};
+    }
+    case 'GET /api/leaderboard':return {body:board(userOf(req),u.searchParams.get('id'))};
+    case 'GET /api/tests':return {body:{keys:Object.keys(db.tests).filter(x=>db.tests[x].questions.length)}};
+    case 'GET /api/quiz':{
+      const a=needUser(req),t=own(db.tests,k);
+      if(!t)throw new Fail(404,'Bu darsda hali test yo\'q');
+      const pick=shuffle([...t.questions]).slice(0,ASK);
+      a.quiz={k,ids:pick.map(q=>q.id)};later();
+      return {body:{pass:PASS,questions:pick.map(q=>({id:q.id,q:q.q,options:shuffle(q.options.map((text,i)=>({i,text})))}))}};
+    }
+    case 'POST /api/quiz':{
+      const a=needUser(req),t=own(db.tests,k),given=obj(json().answers);
+      if(!t||!a.quiz||a.quiz.k!==k)throw new Fail(409,'Testni qaytadan boshlang');
+      const asked=a.quiz.ids.map(id=>t.questions.find(q=>q.id===id));
+      if(asked.some(q=>!q))throw new Fail(409,'Test yangilangan, qaytadan boshlang');
+      delete a.quiz;
+      const review=asked.map(q=>({id:q.id,answer:q.answer,right:own(given,q.id)===q.answer,explain:q.explain}));
+      const correct=review.filter(r=>r.right).length,score=Math.round(correct*100/asked.length);
+      const old=own(a.tests,k)||{best:0,passed:false,tries:0};
+      a.tests[k]={best:Math.max(old.best,score),passed:old.passed||score>=PASS,tries:old.tries+1};save();
+      return {body:{score,correct,total:asked.length,passed:score>=PASS,result:a.tests[k],review}};
+    }
+    case 'GET /api/lesson/summary':{
+      const a=needUser(req);findLesson(k);
+      if(!own(db.ai,k))quota(a);
+      return {body:{summary:await summary(k,'',false)}};
+    }
+    case 'POST /api/ai/chat':{const a=needUser(req),b=json();return {body:{text:await chat(a,String(b.k||''),b.messages)}}}
+    case 'GET /api/admin/quiz':needAdmin(req);return {body:{questions:(own(db.tests,k)||{questions:[]}).questions}};
+    case 'PUT /api/admin/quiz':{
+      needAdmin(req);findLesson(k);
+      const list=questions(json().questions);
+      backup();if(list.length)db.tests[k]={questions:list,ts:Date.now()};else delete db.tests[k];
+      save();return {body:{count:list.length}};
+    }
+    case 'POST /api/admin/draft':{needAdmin(req);const b=json();return {body:{questions:await draft(String(b.k||''),b.instructions)}}}
+    case 'POST /api/admin/summary':{needAdmin(req);const b=json();return {body:{summary:await summary(String(b.k||''),b.instructions,true)}}}
+  }
+  return null;
+}
+const send=(res,status,data,type='application/json',head={})=>{res.writeHead(status,{'Content-Type':type+'; charset=utf-8',...head});res.end(data)};
+http.createServer((req,res)=>{
+  const u=new URL(req.url,'http://x'),chunks=[];let size=0;
+  const limit=u.pathname==='/api/courses'||u.pathname==='/api/admin/quiz'?8e6:u.pathname==='/api/sync'?2e6:5e5;
+  req.on('data',d=>{size+=d.length;if(size>limit)return req.destroy();chunks.push(d)});
+  req.on('end',async()=>{
+    try{
+      if(u.pathname==='/open'){
+        const c=(u.searchParams.get('c')||'').replace(/[^a-f0-9]/g,'');
+        return send(res,200,`<meta name=viewport content="width=device-width"><body style="text-align:center;padding:40px;font:20px sans-serif"><a href="minimo://admin?c=${c}">Minimo admin panelini ochish</a>`,'text/html');
+      }
+      const r=await handle(req,u,Buffer.concat(chunks).toString('utf8'));
+      if(!r)return send(res,200,'Mnemo server ishlayapti','text/plain');
+      send(res,r.status||200,JSON.stringify(r.body||{}),undefined,r.head);
+    }catch(e){
+      if(!(e instanceof Fail))console.log(e.stack||e.message);
+      send(res,e.status||500,JSON.stringify({error:e instanceof Fail?e.message:'Server xatosi'}));
+    }
+  });
+}).listen(PORT);
+(async()=>{let offset=0;for(;;){try{
+  const r=await tg('getUpdates',{offset,timeout:30,allowed_updates:['message','callback_query']});
+  if(!r.ok)throw new Error(r.description);
+  for(const x of r.result){offset=x.update_id+1;try{await onUpdate(x)}catch(e){console.log(e.message)}}
 }catch(e){console.log(e.message);await new Promise(s=>setTimeout(s,3000))}}})();
