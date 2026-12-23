@@ -76,8 +76,37 @@ async function onUpdate(x){
 }
 
 // ---- server.js ga ulanish ----
+const social=require('./social.js')({DATA_DIR,ADMIN_ID,photoOf:id=>(list[id]&&list[id].url)||''});
+const helper=require('./helper.js')({DATA_DIR,ADMIN_ID,HOST:process.env.RAILWAY_PUBLIC_DOMAIN,userOf,tg:api});
 const createServer=http.createServer;
+// Har akkauntning coin, foiz, streak va natijalari alohida faylda (ilova birlashtirib yuboradi)
+const STATES=DATA_DIR+'/state';
+fs.mkdirSync(STATES,{recursive:true});
+function state(req,res){
+  const send=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body))};
+  let user;
+  try{user=userOf(req)}catch(e){console.log(e.message);return send(500,{error:'Server xatosi'})}
+  if(!user||!/^\d+$/.test(user.id))return send(401,{error:'Telegram orqali kiring'});
+  const file=STATES+'/'+user.id+'.json';
+  if(req.method==='GET'){try{return send(200,{state:readJson(file,{})})}catch(e){console.log(e.message);return send(500,{error:'Server xatosi'})}}
+  if(req.method!=='PUT')return send(405,{error:'Noto\'g\'ri so\'rov'});
+  const chunks=[];let size=0;
+  req.on('data',d=>{size+=d.length;if(size>3e6)return req.destroy();chunks.push(d)});
+  req.on('end',()=>{try{
+    const st=JSON.parse(Buffer.concat(chunks).toString()).state;
+    if(!st||typeof st!=='object'||Array.isArray(st))return send(400,{error:'JSON xato'});
+    fs.writeFileSync(file+'.tmp',JSON.stringify(st));fs.renameSync(file+'.tmp',file);send(200,{});
+  }catch(e){console.log(e.message);send(400,{error:'JSON xato'})}});
+}
 http.createServer=handler=>createServer.call(http,(req,res)=>{
+  if(helper.handle(req,res))return;
+  if(req.url.split('?')[0]==='/api/state')return state(req,res);
+  if(req.url.startsWith('/api/social/')){
+    let user;
+    try{user=userOf(req)}catch(e){console.log(e.message)}
+    if(!user){res.writeHead(401,{'Content-Type':'application/json'});return res.end('{"error":"Telegram orqali kiring"}')}
+    return social(req,res,user);
+  }
   if(req.url.split('?')[0]!=='/api/avatar')return handler(req,res);
   const send=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body))};
   let user;
@@ -95,7 +124,7 @@ global.fetch=async(url,opts)=>{
   const j=await r.json();
   if(j.ok)for(let i=0;i<j.result.length;i++){
     const x=j.result[i];
-    try{if(await onUpdate(x))j.result[i]={update_id:x.update_id}}catch(e){console.log('avatar',e.message)}
+    try{if(await onUpdate(x)||await helper.onUpdate(x))j.result[i]={update_id:x.update_id}}catch(e){console.log('avatar',e.message)}
   }
   return new Response(JSON.stringify(j),{status:r.status});
 };
