@@ -1,1 +1,7 @@
-{"name":"minimo","version":"1.0.0","scripts":{"start":"node server.js"},"engines":{"node":">=20"}}
+{
+  "name": "mnemo-server",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node server.js" }
+}
