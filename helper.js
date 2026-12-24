@@ -2,7 +2,7 @@
 const fs=require('fs'),crypto=require('crypto');
 module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg})=>{
   const {GEMINI_API_KEY:KEY,GEMINI_BASE='https://generativelanguage.googleapis.com',CHAT_MODEL='gemini-3.5-flash-lite',
-    TTS_MODEL='gemini-3.8-flash-tts',LIVE_MODEL='gemini-3.8-live',TTS_VOICE='Kore',AI_DAILY=40}=process.env;
+    LIVE_MODEL='gemini-3.8-live',TTS_VOICE='Kore',AI_DAILY=40}=process.env;
   const realFetch=global.fetch;
   const sha=s=>crypto.createHash('sha256').update(String(s)).digest('hex');
   const load=(f,d)=>{try{return JSON.parse(fs.readFileSync(f))}catch(e){if(e.code==='ENOENT')return d;throw e}};
@@ -26,19 +26,40 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg})=>{
   }
   const textOf=parts=>parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join('').trim();
 
-  // ---- Taymer ovozi: bir marta yaratiladi va saqlanadi ----
-  const PHRASES={eye:'Olti metrdan uzoqqa yigirma soniya qarab turing.',nap:'Yigirma besh daqiqalik kunduzgi uyqu boshlandi. Ko\'zingizni yuming va tinch nafas oling.',
-    m5:'Besh daqiqalik dam boshlandi.',m10:'O\'n daqiqalik dam boshlandi.',three:'Uch.',two:'Ikki.',one:'Bir.',end:'Vaqt tugadi. Ajoyib, davom etamiz.'};
+  // ---- Taymer ovozi: 3.8 live bir marta o'qiydi, serverda saqlanadi ----
+  const PHRASES={
+    eye:'Ko\'z dami. Boshingizni ko\'taring va olti metrdan uzoqqa yigirma soniya qarab turing. Ko\'zingizni bo\'sh qo\'yib, erkin pirpirating.',
+    nap:'Yigirma besh daqiqalik uyqu. Qulay joylashing, ko\'zingizni yuming va yelkalaringizni bo\'shashtiring. Burundan sekin nafas oling. Vaqt tugaganda uyg\'otaman.',
+    m5:'Besh daqiqalik dam. O\'rningizdan turing, bo\'yin va yelkalaringizni sekin aylantiring va bir stakan suv iching.',
+    m10:'O\'n daqiqalik dam. Biroz yuring, kerishing va derazadan uzoqqa qarang. Telefonni chetga qo\'ying.',
+    three:'Uch.',two:'Ikki.',one:'Bir.',end:'Vaqt tugadi. Ajoyib! Sekin turib, ishingizga qayting.'};
   const wav=(pcm,rate)=>{const h=Buffer.alloc(44);h.write('RIFF',0);h.writeUInt32LE(36+pcm.length,4);h.write('WAVEfmt ',8);h.writeUInt32LE(16,16);h.writeUInt16LE(1,20);h.writeUInt16LE(1,22);
     h.writeUInt32LE(rate,24);h.writeUInt32LE(rate*2,28);h.writeUInt16LE(2,32);h.writeUInt16LE(16,34);h.write('data',36);h.writeUInt32LE(pcm.length,40);return Buffer.concat([h,pcm])};
-  async function voice(k){
-    const file=`${VOICE}/${k}-${TTS_VOICE}.wav`;
-    if(fs.existsSync(file))return fs.readFileSync(file);
-    const parts=await gemini(TTS_MODEL,{contents:[{role:'user',parts:[{text:PHRASES[k]}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:TTS_VOICE}}}}});
-    const a=parts.find(p=>p.inlineData);if(!a)throw new Error('ovoz kelmadi');
-    let data=Buffer.from(a.inlineData.data,'base64');
-    if(data.toString('ascii',0,4)!=='RIFF')data=wav(data,Number((/rate=(\d+)/.exec(a.inlineData.mimeType)||[])[1])||24000);
-    write(file,data);return data;
+  const speak=text=>new Promise((done,fail)=>{
+    if(!KEY)return fail(new Error('GEMINI_API_KEY yo\'q'));
+    if(!globalThis.WebSocket)return fail(new Error('Node 22 kerak (WebSocket yo\'q)'));
+    const ws=new WebSocket(GEMINI_BASE.replace(/^http/,'ws')+'/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+KEY);
+    ws.binaryType='arraybuffer';
+    const chunks=[];let rate=24000,over=false;
+    const finish=e=>{if(over)return;over=true;clearTimeout(t);try{ws.close()}catch(x){}e?fail(e):done(wav(Buffer.concat(chunks),rate))};
+    const t=setTimeout(()=>finish(new Error('live javob bermadi')),40000);
+    ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/'+LIVE_MODEL,generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:TTS_VOICE}}}},
+      systemInstruction:{parts:[{text:'Sen o\'zbek diktorisan. Berilgan matnni aynan, hech narsa qo\'shmasdan va javob bermasdan, mayin, sokin va iliq ayol ovozida o\'qib ber.'}]}}}));
+    ws.onmessage=e=>{let m;try{m=parse(typeof e.data==='string'?e.data:Buffer.from(e.data).toString())}catch(x){return}
+      if(m.setupComplete)ws.send(JSON.stringify({realtimeInput:{text:'O\'qib bering: '+text}}));
+      const c=m.serverContent;if(!c)return;
+      for(const p of (c.modelTurn&&c.modelTurn.parts)||[])if(p.inlineData){chunks.push(Buffer.from(p.inlineData.data,'base64'));rate=Number((/rate=(\d+)/.exec(p.inlineData.mimeType)||[])[1])||rate}
+      if(c.turnComplete)finish(chunks.length?null:new Error('ovoz kelmadi'))};
+    ws.onerror=()=>finish(new Error('live ulanmadi'));
+    ws.onclose=e=>finish(new Error('live yopildi '+((e&&e.reason)||'')));
+  });
+  const making=new Map();
+  function voice(k){
+    // matn yoki ovoz o'zgarsa, yangi fayl yaratiladi
+    const file=`${VOICE}/${k}-${sha(PHRASES[k]+LIVE_MODEL+TTS_VOICE).slice(0,10)}.wav`;
+    if(fs.existsSync(file))return Promise.resolve(fs.readFileSync(file));
+    if(!making.has(file))making.set(file,speak(PHRASES[k]).then(data=>{write(file,data);return data}).finally(()=>making.delete(file)));
+    return making.get(file);
   }
 
   // ---- AI yordamchi ----
