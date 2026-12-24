@@ -39,7 +39,7 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
     const u=me(user);if(path!=='inbox')u.seen=Date.now(); // fon tekshiruvi onlayn hisoblanmaydi
     if(method==='POST'&&path==='me'){const fresh=!u.week&&!u.coins;roll(u,fresh?int(body.coins):u.coins);u.lessons=int(body.lessons);u.streak=int(body.streak);u.coins=int(body.coins);save();return [200,{}]}
     if(path==='link'){ // ilovani yuklab olish havolasi, faqat admin o'zgartiradi
-      if(method==='GET')return [200,{url:db.link||''}];
+      if(method==='GET'){const h=process.env.RAILWAY_PUBLIC_DOMAIN,site=h&&db.link?'https://'+h+'/':db.link||'';return [200,{url:isAdmin(user.id)?db.link||'':site,site}]}
       if(!isAdmin(user.id))return [403,{error:'Faqat admin o\'zgartira oladi'}];
       const url=String(body.url||'').trim();
       if(url&&!(/^https?:\/\/[^\s]+\.[^\s]+$/.test(url)&&url.length<=500))return [400,{error:'Havola https:// bilan boshlanishi kerak'}];
@@ -140,5 +140,6 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   handle.topic=()=>db.pin?db.pin.text:'';
   handle.live=()=>0;
   handle.link=()=>db.link||'';
+  handle.setLink=u=>{db.link=u;save()};
   return handle;
 };
