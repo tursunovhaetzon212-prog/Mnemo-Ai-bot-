@@ -1,24 +1,23 @@
 <!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin</title>
 <style>
-:root{--bg:#f3f1fc;--ink:#17123a;--mute:#6b668c;--glass:#ffffffa8;--line:#17123a18}
-@media(prefers-color-scheme:dark){:root{--bg:#0e0b24;--ink:#f4f2ff;--mute:#a8a2cc;--glass:#ffffff10;--line:#ffffff1f}}
-*{box-sizing:border-box;margin:0}body{font:16px/1.55 -apple-system,system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:20px 16px 60px}
-body:before,body:after{content:"";position:fixed;width:70vmax;height:70vmax;border-radius:50%;z-index:-1;filter:blur(90px);opacity:.4;background:#6d4dff;top:-25vmax;left:-20vmax;animation:drift 16s ease-in-out infinite alternate}
-body:after{background:#d65cf0;top:auto;left:auto;bottom:-30vmax;right:-25vmax;animation-delay:-8s}@keyframes drift{to{transform:translate(12vmax,8vmax)}}
-main{max-width:760px;margin:auto}section{background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:20px;margin-top:16px;backdrop-filter:blur(24px)}
-header{display:flex;gap:18px;align-items:center}#icon{width:clamp(108px,30vw,160px);aspect-ratio:1;border-radius:22%;object-fit:cover;box-shadow:0 14px 36px #3b23a866;animation:pop .7s cubic-bezier(.2,1.5,.4,1)}@keyframes pop{from{transform:scale(.6);opacity:0}}
-h1{font-size:clamp(24px,6vw,36px);line-height:1.15}h2{font-size:21px;margin-bottom:12px}p,small{color:var(--mute)}
-.btn{display:inline-block;margin-top:12px;border:0;border-radius:99px;padding:10px 26px;background:#5b46e8;color:#fff;font:700 16px inherit;text-decoration:none;cursor:pointer;transition:transform .15s}.btn:active{transform:scale(.93)}
+:root{--ink:#f5f3ff;--mute:#a9a6cf;--glass:#ffffff0d;--line:#8b7bff33;--grad:linear-gradient(100deg,#12c8ff,#4b4dff 30%,#b32cff 55%,#ff2fa8 75%,#ffb420);color-scheme:dark}
+*{box-sizing:border-box;margin:0}body{font:16px/1.55 -apple-system,system-ui,Roboto,sans-serif;background:#05030f;color:var(--ink);padding:20px 16px 60px;overflow-x:hidden}
+body:before{content:"";position:fixed;inset:0;z-index:-2;background:radial-gradient(60vmax 50vmax at 0 0,#0b4bff55,transparent),radial-gradient(60vmax 50vmax at 100% 30%,#a31cff44,transparent),radial-gradient(50vmax 40vmax at 60% 100%,#ff7a1a33,transparent)}
+body:after{content:"";position:fixed;inset:0;z-index:-1;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:44px 44px;opacity:.25;-webkit-mask:linear-gradient(#000,transparent 80%)}
+main{max-width:760px;margin:auto}section{background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:20px;margin-top:16px;backdrop-filter:blur(20px);min-width:0}
+header{text-align:center;padding:14px 0 4px}#icon{display:block;margin:0 auto 18px;width:clamp(150px,48vw,220px);aspect-ratio:1;border-radius:22%;filter:drop-shadow(-14px 0 30px #12a8ff88) drop-shadow(14px 8px 30px #ff2fa877);animation:in .8s cubic-bezier(.2,1.4,.4,1)}@keyframes in{from{transform:scale(.7);opacity:0}}
+h1{font-size:clamp(34px,10vw,54px);line-height:1.1;background:var(--grad);-webkit-background-clip:text;color:transparent}h2{font-size:21px;margin-bottom:12px}p,small{color:var(--mute)}
+.btn{display:inline-block;margin-top:14px;border:0;border-radius:99px;padding:11px 26px;background:linear-gradient(100deg,#1670ff,#8b2cff,#e0249a);color:#fff;font:700 16px system-ui;text-decoration:none;cursor:pointer;box-shadow:0 8px 26px #8b2cff66;transition:transform .15s}.btn:active{transform:scale(.93)}#get{padding:15px 54px;font-size:19px}
 #stats{display:flex;justify-content:space-around;text-align:center}#stats b{display:block;font-size:24px}
-#shots{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory}#shots img{height:420px;border-radius:20px;scroll-snap-align:center;cursor:zoom-in}
-#desc{white-space:pre-line}
-#stars button{background:none;border:0;font-size:38px;color:var(--line);cursor:pointer;transition:transform .15s}#stars button.on{color:#ffb829;transform:scale(1.15)}
+#feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}#feat div{border-radius:18px;padding:14px;background:#ffffff0a;border-top:2px solid var(--c)}#feat b{display:block;font-size:26px}
+.row,#shots{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 0}.row img{width:72px;height:72px;flex:none}#shots img{height:420px;border-radius:20px;scroll-snap-align:center;cursor:zoom-in}
+#desc{white-space:pre-line}#stars button{background:none;border:0;font-size:38px;color:#ffffff2b;cursor:pointer}#stars button.on{color:#ffb829}
 input,textarea{width:100%;margin-top:8px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--glass);color:inherit;font:inherit}
 .r{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}.r i{color:#ffb829;font-style:normal}
-dialog{border:0;background:none;margin:auto}dialog::backdrop{background:#000c;backdrop-filter:blur(8px)}dialog img{max-width:92vw;max-height:88vh;border-radius:18px}
+dialog{border:0;background:none;margin:auto}dialog::backdrop{background:#000d}dialog img{max-width:92vw;max-height:88vh;border-radius:18px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-</style><main><h1>Sayt sozlamalari</h1><p id="msg"></p>
-<section><h2>Matnlar</h2><input id="title" placeholder="Ilova nomi"><input id="subtitle" placeholder="Qisqa tavsif"><textarea id="description" rows="6" placeholder="To‘liq tavsif"></textarea><input id="apk" placeholder="GitHubdagi APK fayl havolasi"><button class="btn" id="save">Saqlash</button></section>
+#icon{width:120px;margin:0}#shots img{height:220px}</style><main><h1>Sayt sozlamalari</h1><p id="msg"></p>
+<section><h2>Matnlar</h2><input id="title" placeholder="Ilova nomi"><input id="subtitle" placeholder="Qisqa tavsif"><textarea id="description" rows="6" placeholder="To‘liq tavsif"></textarea><button class="btn" id="ai">✨ AI tavsif yozsin</button><input id="apk" placeholder="GitHubdagi APK fayl havolasi"><button class="btn" id="save">Saqlash</button></section>
 <section><h2>Ikonka</h2><img id="icon" alt=""><input type="file" accept="image/*" id="fi"></section>
 <section><h2>Skrinshotlar</h2><div id="shots"></div><input type="file" accept="image/*" multiple id="fs"></section>
 <section><h2>Sharhlar</h2><div id="list"></div></section></main>
@@ -35,6 +34,7 @@ async function upload(file,kind){const m=await createImageBitmap(file),c=documen
  c.width=icon?512:m.width*k;c.height=icon?512:m.height*k;const q=Math.min(m.width,m.height),g=c.getContext('2d');
  icon?g.drawImage(m,(m.width-q)/2,(m.height-q)/2,q,q,0,0,512,512):g.drawImage(m,0,0,c.width,c.height);
  await act({action:'image',kind,data:c.toDataURL(icon?'image/png':'image/jpeg',.88).split(',')[1]})}
+$('ai').onclick=async()=>{$('msg').textContent=$('ai').textContent='AI yozyapti…';try{$('description').value=(await post('/api/site/admin',{action:'ai'})).text;$('msg').textContent='Tayyor. O‘qib chiqib, «Saqlash» tugmasini bosing'}finally{$('ai').textContent='✨ AI tavsif yozsin'}};
 $('fi').onchange=e=>upload(e.target.files[0],'icon');
 $('fs').onchange=async e=>{for(const f of e.target.files)await upload(f,'shot')};
 $('save').onclick=()=>act({action:'save',title:$('title').value,subtitle:$('subtitle').value,description:$('description').value,apk:$('apk').value});
