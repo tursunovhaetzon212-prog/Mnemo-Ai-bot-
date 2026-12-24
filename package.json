@@ -2,6 +2,6 @@
   "name": "mnemo-server",
   "version": "1.0.0",
   "private": true,
-  "engines": { "node": ">=18" },
+  "engines": { "node": ">=22" },
   "scripts": { "start": "node -r ./avatar.js server.js" }
 }
