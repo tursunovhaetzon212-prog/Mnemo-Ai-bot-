@@ -78,6 +78,7 @@ async function onUpdate(x){
 // ---- server.js ga ulanish ----
 const social=require('./social.js')({DATA_DIR,ADMIN_ID,photoOf:id=>(list[id]&&list[id].url)||''});
 const helper=require('./helper.js')({DATA_DIR,ADMIN_ID,HOST:process.env.RAILWAY_PUBLIC_DOMAIN,userOf,tg:api});
+const site=require('./site.js')({DATA_DIR,ADMIN_ID,HOST:process.env.RAILWAY_PUBLIC_DOMAIN,userOf,api,social});
 const createServer=http.createServer;
 const call=require('./call.js')({userOf,social,photoOf:id=>(list[id]&&list[id].url)||''});
 social.live=call.count;
@@ -101,7 +102,7 @@ function state(req,res){
   }catch(e){console.log(e.message);send(400,{error:'JSON xato'})}});
 }
 http.createServer=handler=>{const server=createServer.call(http,(req,res)=>{
-  if(helper.handle(req,res))return;
+  if(site.handle(req,res)||helper.handle(req,res))return;
   if(req.url.split('?')[0]==='/api/state')return state(req,res);
   if(req.url.startsWith('/api/social/')){
     let user;
@@ -120,25 +121,13 @@ http.createServer=handler=>{const server=createServer.call(http,(req,res)=>{
   req.on('data',d=>{size+=d.length;if(size>LIMIT*1.5)return req.destroy();chunks.push(d)});
   req.on('end',async()=>{try{send(...await upload(user,Buffer.concat(chunks).toString()))}catch(e){console.log(e.message);send(500,{error:'Server xatosi'})}});
 });server.on('upgrade',call.upgrade);return server};
-// ilovada seansi yo'q odam /start bossa: yuklab olish va ochish tugmalari
-async function guest(x){
-  const m=x.message,url=social.link(),host=process.env.RAILWAY_PUBLIC_DOMAIN;
-  if(!url||!m||!m.from||m.chat.type!=='private'||!['/start','/start invite'].includes(m.text)||String(m.from.id)===String(ADMIN_ID))return false;
-  const sessions=readJson(DATA_DIR+'/db.json',{}).sessions||{};
-  if(Object.values(sessions).some(s=>String(s.uid)===String(m.from.id)))return false;
-  const keys=[[{text:'⬇️ Ilovani yuklab olish',url}]];
-  if(host)keys.push([{text:'📱 Ilovani ochish',url:`https://${host}/back`}]);
-  const r=await api('sendMessage',{chat_id:m.chat.id,text:'👋 Mnemo AI ga xush kelibsiz!\n\nAgar ilovani hali yuklab olmagan bo\'lsangiz, «Ilovani yuklab olish» tugmasini bosing.\nYuklab bo\'lgan bo\'lsangiz, «Ilovani ochish» tugmasini bosing.',reply_markup:{inline_keyboard:keys}});
-  if(!r.ok)console.log('start',r.description);
-  return !!r.ok;
-}
 global.fetch=async(url,opts)=>{
   const r=await realFetch(url,opts);
   if(!String(url).endsWith('/getUpdates'))return r;
   const j=await r.json();
   if(j.ok)for(let i=0;i<j.result.length;i++){
     const x=j.result[i];
-    try{if(await onUpdate(x)||await helper.onUpdate(x)||await guest(x))j.result[i]={update_id:x.update_id}}catch(e){console.log('avatar',e.message)}
+    try{if(await onUpdate(x)||await site.onUpdate(x)||await helper.onUpdate(x))j.result[i]={update_id:x.update_id}}catch(e){console.log('avatar',e.message)}
   }
   return new Response(JSON.stringify(j),{status:r.status});
 };
