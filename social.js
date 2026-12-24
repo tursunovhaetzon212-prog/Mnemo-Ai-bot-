@@ -31,7 +31,7 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
     return {id,name:u.name,lessons:u.lessons,streak:u.streak,coins:u.coins,score:score(u),rank:ranks.get(id),
       followers:Object.values(db.users).filter(x=>x.follows.includes(id)).length,following:u.follows.length,
       followed:v.follows.includes(id),blocked:v.blocked.includes(id),self:id===viewer,
-      online:Date.now()-u.seen<120000,photo:photoOf(id),admin:isAdmin(id)};
+      online:!u.blocked.includes(viewer)&&Date.now()-u.seen<120000,seen:u.blocked.includes(viewer)?0:u.seen,photo:photoOf(id),admin:isAdmin(id)};
   }
   const ranking=()=>{const ids=Object.keys(db.users).sort((a,b)=>score(db.users[b])-score(db.users[a]));return {ids,ranks:new Map(ids.map((id,i)=>[id,i+1]))}};
 
