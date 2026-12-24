@@ -16,7 +16,7 @@ input,textarea{width:100%;margin-top:8px;padding:12px;border-radius:14px;border:
 .r{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}.r i{color:#ffb829;font-style:normal}
 dialog{border:0;background:none;margin:auto}dialog::backdrop{background:#000d}dialog img{max-width:92vw;max-height:88vh;border-radius:18px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-#icon{width:120px;margin:0}#shots img{height:220px}</style><main><h1>Sayt sozlamalari</h1><p id="msg"></p>
+#icon{width:120px;margin:0}#shots img{height:220px}#msg:not(:empty){position:fixed;left:16px;right:16px;bottom:24px;z-index:9;padding:14px;border-radius:16px;background:#2a1d6e;color:#fff;text-align:center}</style><main><h1>Sayt sozlamalari</h1><p id="msg"></p>
 <section><h2>Matnlar</h2><input id="title" placeholder="Ilova nomi"><input id="subtitle" placeholder="Qisqa tavsif"><textarea id="description" rows="6" placeholder="To‘liq tavsif"></textarea><button class="btn" id="ai">✨ AI tavsif yozsin</button><input id="apk" placeholder="GitHubdagi APK fayl havolasi"><button class="btn" id="save">Saqlash</button></section>
 <section><h2>Ikonka</h2><img id="icon" alt=""><input type="file" accept="image/*" id="fi"></section>
 <section><h2>Skrinshotlar</h2><div id="shots"></div><input type="file" accept="image/*" multiple id="fs"></section>
