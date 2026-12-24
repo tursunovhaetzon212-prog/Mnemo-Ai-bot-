@@ -16,11 +16,49 @@ input,textarea{width:100%;margin-top:8px;padding:12px;border-radius:14px;border:
 .r{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}.r i{color:#ffb829;font-style:normal}
 dialog{border:0;background:none;margin:auto}dialog::backdrop{background:#000d}dialog img{max-width:92vw;max-height:88vh;border-radius:18px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-</style><main>
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;900&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
+<style>
+body{font-family:Nunito,system-ui,sans-serif;font-weight:500}
+body:before{inset:-30%;background:radial-gradient(40% 35% at 25% 25%,#0057ff,transparent),radial-gradient(40% 35% at 75% 35%,#a100ff,transparent),radial-gradient(40% 35% at 40% 75%,#ff0f8b,transparent),radial-gradient(35% 30% at 80% 80%,#ff9500,transparent);opacity:.6;animation:hue 18s linear infinite,move 11s ease-in-out infinite alternate}
+@keyframes hue{to{filter:hue-rotate(360deg)}}@keyframes move{to{transform:translate(9%,-7%) rotate(14deg) scale(1.12)}}
+h1,h2,#stats b,.btn{font-family:Unbounded,system-ui,sans-serif}h1{font-size:clamp(30px,9vw,50px);background-size:200%;animation:flow 6s linear infinite alternate}@keyframes flow{to{background-position:100%}}
+h2{font-size:19px;color:#fff;text-shadow:0 0 18px #9d7bff}p,small{color:#dcd8ff}section{background:#0b0722a6;border-color:#ffffff2e}
+#feat{grid-template-columns:repeat(2,1fr)}#feat div{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:14px 10px;border:2px solid var(--c);background:linear-gradient(160deg,color-mix(in srgb,var(--c) 45%,transparent),#ffffff08);box-shadow:0 8px 24px color-mix(in srgb,var(--c) 40%,transparent)}
+#feat img{width:84px;height:84px;object-fit:contain}#feat b{font-size:17px;font-weight:900;line-height:1.2}#feat small{color:#fff;font-size:14px;line-height:1.35}
+.row img{width:92px;height:92px;border-radius:22%}
+</style>
+<main>
 <header><img id="icon" src="/site-img/icon" alt="Ilova ikonkasi"><div><h1 id="title">Mnemo AI</h1><p id="subtitle"></p><a class="btn" id="get" href="/download">Yuklab olish</a><p><small>Android uchun APK</small></p></div></header>
 <section id="stats"></section><section id="shotbox" hidden><h2>Skrinshotlar</h2><div id="shots"></div></section>
-<section><h2>Ilovada nimalar bor</h2><div id="feat"><div style="--c:#12c8ff"><b>🎬</b>Video darslar<br><small>Ko‘rib coin yig‘ing</small></div><div style="--c:#8b5cff"><b>🧠</b>Xotira mashqlari<br><small>Sonlar, so‘zlar, kartalar, ismlar</small></div><div style="--c:#ff2fa8"><b>🚀</b>Kunlik missiya<br><small>Koinot xaritasi va streak</small></div><div style="--c:#ffb420"><b>🤖</b>AI yordamchi<br><small>Matn va ovoz bilan savol bering</small></div><div style="--c:#2ee66b"><b>💬</b>Do‘stlar<br><small>Chat, guruh va ovozli muloqot</small></div><div style="--c:#ff6a2a"><b>🏆</b>Reyting<br><small>Haftalik va oylik o‘rinlar</small></div></div></section>
-<section><h2>Ikonkalar bozori</h2><p>Coin yig‘ing va ilovangiz ikonkasini o‘zingiz tanlang.</p></section>
+<section><h2>Ilovada nimalar bor</h2><div id="feat">
+<div style="--c:#12c8ff"><img src="/site-img/a-book" alt=""><b>Video darslar</b><small>Ko‘rib coin yig‘ing</small></div>
+<div style="--c:#8b5cff"><img src="/site-img/a-target" alt=""><b>Xotira mashqlari</b><small>Sonlar, so‘zlar, kartalar, ismlar</small></div>
+<div style="--c:#ff2fa8"><img src="/site-img/a-planet" alt=""><b>Kunlik missiya</b><small>Koinot xaritasi va streak</small></div>
+<div style="--c:#ffb420"><img src="/site-img/a-ai" alt=""><b>AI yordamchi</b><small>Matn va ovoz bilan savol bering</small></div>
+<div style="--c:#19e68c"><img src="/site-img/a-chat" alt=""><b>Do‘stlar</b><small>Chat, guruh va ovozli muloqot</small></div>
+<div style="--c:#ff6a2a"><img src="/site-img/a-cup" alt=""><b>Reyting</b><small>Haftalik va oylik o‘rinlar</small></div>
+</div></section>
+<section><h2>Ikonkalar bozori</h2><p>Coin yig‘ing va ilovangiz ikonkasini o‘zingiz tanlang. Har biri 100 coin.</p><div class="row">
+<img src="/site-img/m-1" alt="Ikonka 1">
+<img src="/site-img/m-2" alt="Ikonka 2">
+<img src="/site-img/m-3" alt="Ikonka 3">
+<img src="/site-img/m-4" alt="Ikonka 4">
+<img src="/site-img/m-5" alt="Ikonka 5">
+<img src="/site-img/m-6" alt="Ikonka 6">
+<img src="/site-img/m-7" alt="Ikonka 7">
+<img src="/site-img/m-8" alt="Ikonka 8">
+<img src="/site-img/m-9" alt="Ikonka 9">
+<img src="/site-img/m-10" alt="Ikonka 10">
+<img src="/site-img/m-11" alt="Ikonka 11">
+<img src="/site-img/m-12" alt="Ikonka 12">
+<img src="/site-img/m-13" alt="Ikonka 13">
+<img src="/site-img/m-14" alt="Ikonka 14">
+<img src="/site-img/m-15" alt="Ikonka 15">
+<img src="/site-img/m-16" alt="Ikonka 16">
+<img src="/site-img/m-17" alt="Ikonka 17">
+<img src="/site-img/m-18" alt="Ikonka 18">
+</div></section>
 <section><h2>Ilova haqida</h2><p id="desc"></p></section>
 <section><h2>Baho bering</h2><div id="stars"></div><input id="name" maxlength="40" placeholder="Ismingiz"><textarea id="text" maxlength="500" rows="3" placeholder="Fikringiz"></textarea><button class="btn" id="send">Yuborish</button> <small id="msg"></small></section>
 <section><h2>Sharhlar</h2><div id="list"></div></section></main><dialog onclick="this.close()"><img id="big" alt=""></dialog>
