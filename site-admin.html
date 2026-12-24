@@ -1,0 +1,43 @@
+<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin</title>
+<style>
+:root{--bg:#f3f1fc;--ink:#17123a;--mute:#6b668c;--glass:#ffffffa8;--line:#17123a18}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0b24;--ink:#f4f2ff;--mute:#a8a2cc;--glass:#ffffff10;--line:#ffffff1f}}
+*{box-sizing:border-box;margin:0}body{font:16px/1.55 -apple-system,system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:20px 16px 60px}
+body:before,body:after{content:"";position:fixed;width:70vmax;height:70vmax;border-radius:50%;z-index:-1;filter:blur(90px);opacity:.4;background:#6d4dff;top:-25vmax;left:-20vmax;animation:drift 16s ease-in-out infinite alternate}
+body:after{background:#d65cf0;top:auto;left:auto;bottom:-30vmax;right:-25vmax;animation-delay:-8s}@keyframes drift{to{transform:translate(12vmax,8vmax)}}
+main{max-width:760px;margin:auto}section{background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:20px;margin-top:16px;backdrop-filter:blur(24px)}
+header{display:flex;gap:18px;align-items:center}#icon{width:clamp(108px,30vw,160px);aspect-ratio:1;border-radius:22%;object-fit:cover;box-shadow:0 14px 36px #3b23a866;animation:pop .7s cubic-bezier(.2,1.5,.4,1)}@keyframes pop{from{transform:scale(.6);opacity:0}}
+h1{font-size:clamp(24px,6vw,36px);line-height:1.15}h2{font-size:21px;margin-bottom:12px}p,small{color:var(--mute)}
+.btn{display:inline-block;margin-top:12px;border:0;border-radius:99px;padding:10px 26px;background:#5b46e8;color:#fff;font:700 16px inherit;text-decoration:none;cursor:pointer;transition:transform .15s}.btn:active{transform:scale(.93)}
+#stats{display:flex;justify-content:space-around;text-align:center}#stats b{display:block;font-size:24px}
+#shots{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory}#shots img{height:420px;border-radius:20px;scroll-snap-align:center;cursor:zoom-in}
+#desc{white-space:pre-line}
+#stars button{background:none;border:0;font-size:38px;color:var(--line);cursor:pointer;transition:transform .15s}#stars button.on{color:#ffb829;transform:scale(1.15)}
+input,textarea{width:100%;margin-top:8px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--glass);color:inherit;font:inherit}
+.r{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}.r i{color:#ffb829;font-style:normal}
+dialog{border:0;background:none;margin:auto}dialog::backdrop{background:#000c;backdrop-filter:blur(8px)}dialog img{max-width:92vw;max-height:88vh;border-radius:18px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style><main><h1>Sayt sozlamalari</h1><p id="msg"></p>
+<section><h2>Matnlar</h2><input id="title" placeholder="Ilova nomi"><input id="subtitle" placeholder="Qisqa tavsif"><textarea id="description" rows="6" placeholder="To‘liq tavsif"></textarea><input id="apk" placeholder="GitHubdagi APK fayl havolasi"><button class="btn" id="save">Saqlash</button></section>
+<section><h2>Ikonka</h2><img id="icon" alt=""><input type="file" accept="image/*" id="fi"></section>
+<section><h2>Skrinshotlar</h2><div id="shots"></div><input type="file" accept="image/*" multiple id="fs"></section>
+<section><h2>Sharhlar</h2><div id="list"></div></section></main>
+<script>
+const $=id=>document.getElementById(id);let s=sessionStorage.getItem('s');
+async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'x-admin':s||''},body:JSON.stringify(b)}),j=await r.json();if(!r.ok){$('msg').textContent=j.error;throw 0}return j}
+const act=async b=>{await post('/api/site/admin',b);$('msg').textContent='Saqlandi';await load()};
+const btn=(t,f)=>{const b=document.createElement('button');b.className='btn';b.textContent=t;b.onclick=f;return b};
+async function load(){const d=await(await fetch('/api/site')).json();
+ for(const k of ['title','subtitle','description'])$(k).value=d[k];$('icon').src='/site-img/icon?'+Date.now();
+ $('shots').replaceChildren(...d.shots.map(f=>{const w=document.createElement('div'),i=new Image();i.src='/site-img/'+f;w.append(i,btn('O‘chirish',()=>act({action:'delShot',f})));return w}));
+ $('list').replaceChildren(...d.reviews.slice(0,50).map(r=>{const w=document.createElement('div');w.className='r';w.textContent=r.stars+'★ '+r.name+': '+r.text+' ';w.append(btn('O‘chirish',()=>act({action:'delReview',id:r.id})));return w}))}
+async function upload(file,kind){const m=await createImageBitmap(file),c=document.createElement('canvas'),icon=kind==='icon',k=Math.min(1,1920/Math.max(m.width,m.height));
+ c.width=icon?512:m.width*k;c.height=icon?512:m.height*k;const q=Math.min(m.width,m.height),g=c.getContext('2d');
+ icon?g.drawImage(m,(m.width-q)/2,(m.height-q)/2,q,q,0,0,512,512):g.drawImage(m,0,0,c.width,c.height);
+ await act({action:'image',kind,data:c.toDataURL(icon?'image/png':'image/jpeg',.88).split(',')[1]})}
+$('fi').onchange=e=>upload(e.target.files[0],'icon');
+$('fs').onchange=async e=>{for(const f of e.target.files)await upload(f,'shot')};
+$('save').onclick=()=>act({action:'save',title:$('title').value,subtitle:$('subtitle').value,description:$('description').value,apk:$('apk').value});
+(async()=>{const t=location.hash.slice(1);if(t){history.replaceState(0,'','/admin');s=(await post('/api/site/login',{t})).s;sessionStorage.setItem('s',s)}
+ await load();if(!s)return $('msg').textContent='Kirish uchun botga /sayt yuboring';$('apk').value=(await post('/api/site/admin',{action:'link'})).apk})();
+</script></html>
