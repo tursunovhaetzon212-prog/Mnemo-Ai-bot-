@@ -32,7 +32,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg})=>{
     nap:'Yigirma besh daqiqalik uyqu. Qulay joylashing, ko\'zingizni yuming va yelkalaringizni bo\'shashtiring. Burundan sekin nafas oling. Vaqt tugaganda uyg\'otaman.',
     m5:'Besh daqiqalik dam. O\'rningizdan turing, bo\'yin va yelkalaringizni sekin aylantiring va bir stakan suv iching.',
     m10:'O\'n daqiqalik dam. Biroz yuring, kerishing va derazadan uzoqqa qarang. Telefonni chetga qo\'ying.',
-    three:'Uch.',two:'Ikki.',one:'Bir.',end:'Vaqt tugadi. Ajoyib! Sekin turib, ishingizga qayting.'};
+    go:'Taymer boshlandi. Diqqat bilan davom eting.',three:'Uch.',two:'Ikki.',one:'Bir.',end:'Vaqt tugadi. Ajoyib! Sekin turib, ishingizga qayting.'};
   const wav=(pcm,rate)=>{const h=Buffer.alloc(44);h.write('RIFF',0);h.writeUInt32LE(36+pcm.length,4);h.write('WAVEfmt ',8);h.writeUInt32LE(16,16);h.writeUInt16LE(1,20);h.writeUInt16LE(1,22);
     h.writeUInt32LE(rate,24);h.writeUInt32LE(rate*2,28);h.writeUInt16LE(2,32);h.writeUInt16LE(16,34);h.write('data',36);h.writeUInt32LE(pcm.length,40);return Buffer.concat([h,pcm])};
   const speak=text=>new Promise((done,fail)=>{
@@ -54,52 +54,111 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg})=>{
     ws.onclose=e=>finish(new Error('live yopildi '+((e&&e.reason)||'')));
   });
   const making=new Map();
-  function voice(k){
+  function voice(k,text){
     // matn yoki ovoz o'zgarsa, yangi fayl yaratiladi
-    const file=`${VOICE}/${k}-${sha(PHRASES[k]+LIVE_MODEL+TTS_VOICE).slice(0,10)}.wav`;
+    text=text||PHRASES[k];
+    const file=`${VOICE}/${k}-${sha(text+LIVE_MODEL+TTS_VOICE).slice(0,16)}.wav`;
     if(fs.existsSync(file))return Promise.resolve(fs.readFileSync(file));
-    if(!making.has(file))making.set(file,speak(PHRASES[k]).then(data=>{write(file,data);return data}).finally(()=>making.delete(file)));
+    if(!making.has(file))making.set(file,speak(text).then(data=>{write(file,data);return data}).finally(()=>making.delete(file)));
     return making.get(file);
   }
 
   // ---- AI yordamchi ----
-  const PERSONA='Sening isming Gulchapchap (Kuldirgich). Sen Mnemo AI ilovasidagi quvnoq, samimiy yordamchisan: xotira va o\'qish bo\'yicha yordam berasan, o\'rinli joyda yengil hazil qilasan. O\'zbek tilida (yoki foydalanuvchi tilida) qisqa va aniq javob ber. Bilmasang ochiq ayt.';
-  async function chat(id,text,audio){
-    const m=mem[id]=mem[id]||{history:[],notes:[],n:0};
-    const parts=[];if(text)parts.push({text});if(audio)parts.push({inlineData:{mimeType:'audio/mp4',data:audio}},{text:'Bu foydalanuvchining ovozli xabari.'});
-    const out=textOf(await gemini(CHAT_MODEL,{systemInstruction:{parts:[{text:PERSONA+'\n\nFoydalanuvchi haqida eslab qolinganlar:\n'+(m.notes.join('\n')||'-')+
-        '\n\nFaqat JSON qaytar: {"reply":"javob","heard":"ovozli xabar matni yoki bo\'sh","remember":"keyin ham kerak bo\'ladigan muhim fakt (maqsad, qiziqish, qiyinchilik) yoki bo\'sh. Parol, karta, sog\'liq kabi shaxsiy sirlarni yozma"}'}]},
-      contents:[...m.history.slice(-16).map(h=>({role:h.role,parts:[{text:h.text}]})),{role:'user',parts}],generationConfig:{responseMimeType:'application/json'}}));
+  const PERSONA='Sening isming Gulchapchap (Kuldirgich). Sen Mnemo AI ilovasining yordamchi agentisan: quvnoq va samimiy ustoz. '+
+    'FAQAT shu mavzularda gaplash: mnemonika va xotira, o\'qish usullari, foydalanuvchining maqsadlari, rejalari va intizomi, ingliz tilini o\'rgatish, ilovadan foydalanish. '+
+    'Boshqa mavzu so\'ralsa, bir jumla bilan muloyim rad et va mnemonika yoki maqsadga qaytar. Foydalanuvchining maqsadini so\'rab, eslatib tur. '+
+    'Uning xatolarini va noto\'g\'ri xulosalarini sezsang, muloyim tushuntirib, to\'g\'risini o\'rgat. O\'zbek tilida qisqa va aniq javob ber.';
+  const ENGLISH=' HOZIR "FAQAT INGLIZ TILI" REJIMI: faqat ingliz tilida sodda gapir, xatolarini tuzat.';
+  const SCREENS=['courses','exercises','mission','downloads','profile','users','rating','group','chats'];
+  const fresh=()=>({id:crypto.randomBytes(6).toString('hex'),title:'Yangi chat',history:[],ts:Date.now()});
+  function box(id){
+    let m=mem[id];
+    if(!m){m=mem[id]={chats:[fresh()],notes:[],n:0,english:false};m.cur=m.chats[0].id}
+    if(!m.chats){const c=fresh();c.history=m.history||[];delete m.history;m.chats=[c];m.cur=c.id}
+    return m;
+  }
+  const current=m=>m.chats.find(c=>c.id===m.cur)||m.chats[0];
+  function add(c,user,model){
+    if(c.title==='Yangi chat')c.title=user.slice(0,40);
+    c.history=[...c.history,{role:'user',text:user},{role:'model',text:model}].slice(-60);c.ts=Date.now();
+  }
+  async function chat(id,text,audio,context,replyTo){
+    const m=box(id),c=current(m);
+    const parts=[];if(replyTo)parts.push({text:'(Foydalanuvchi shu gapingga javob yozyapti: "'+replyTo+'")'});
+    if(text)parts.push({text});if(audio)parts.push({inlineData:{mimeType:'audio/mp4',data:audio}},{text:'Bu foydalanuvchining ovozli xabari.'});
+    const out=textOf(await gemini(CHAT_MODEL,{systemInstruction:{parts:[{text:PERSONA+(m.english?ENGLISH:'')+
+        '\n\nIlovadagi holati: '+(context||'-')+'\nXotirangdagi qaydlar:\n'+(m.notes.join('\n')||'-')+
+        '\n\nFaqat JSON qaytar: {"reply":"javob","heard":"ovozli xabar matni yoki bo\'sh","remember":"keyin kerak bo\'ladigan fakt: maqsad, qilgan xatosi, chiqargan xulosasi, qiyinchiligi; bo\'lmasa bo\'sh. Parol, karta, sog\'liq kabi sirlarni yozma",'+
+        '"english":true yoki false (faqat foydalanuvchi ingliz tili rejimini yoqish/o\'chirishni so\'rasa, aks holda null),'+
+        '"action":null yoki {"type":"timer","kind":"eye|nap|m5|m10|custom","minutes":son} yoki {"type":"open","screen":"'+SCREENS.join('|')+'"} (faqat so\'ralganda)}'}]},
+      contents:[...c.history.slice(-20).map(h=>({role:h.role,parts:[{text:h.text}]})),{role:'user',parts}],generationConfig:{responseMimeType:'application/json'}}));
     let j;try{j=parse(out)}catch(e){j={reply:out}}
     const reply=String(j.reply||'').slice(0,4000),said=text||String(j.heard||'').slice(0,2000)||'🎤 Ovozli xabar';
     if(!reply)throw new Error('bo\'sh javob');
-    if(mem[id]!==m)return {reply,said}; // shu orada tozalangan
-    m.history=[...m.history,{role:'user',text:said},{role:'model',text:reply}].slice(-40);
+    const action=j.action&&typeof j.action==='object'&&['timer','open'].includes(j.action.type)?j.action:null;
+    if(typeof j.english==='boolean')m.english=j.english;
+    if(mem[id]!==m)return {reply,said,english:m.english,action}; // shu orada tozalangan
+    add(c,said,reply);
     if(j.remember)m.notes.push(String(j.remember).slice(0,200));
     // bir necha so'rovda bir eslatmalar saralanadi
-    if(++m.n%10===0&&m.notes.length>12){
-      try{const keep=parse(textOf(await gemini(CHAT_MODEL,{contents:[{role:'user',parts:[{text:'Quyidagi eslatmalardan eng muhim va takrorlanmaydigan ko\'pi bilan 10 tasini JSON massiv qilib qaytar:\n'+JSON.stringify(m.notes)}]}],generationConfig:{responseMimeType:'application/json'}})));
-        if(Array.isArray(keep))m.notes=keep.slice(0,10).map(String)}catch(e){m.notes=m.notes.slice(-12)}
+    if(++m.n%10===0&&m.notes.length>15){
+      try{const keep=parse(textOf(await gemini(CHAT_MODEL,{contents:[{role:'user',parts:[{text:'Quyidagi qaydlardan eng muhim va takrorlanmaydigan ko\'pi bilan 12 tasini JSON massiv qilib qaytar:\n'+JSON.stringify(m.notes)}]}],generationConfig:{responseMimeType:'application/json'}})));
+        if(Array.isArray(keep))m.notes=keep.slice(0,12).map(String)}catch(e){m.notes=m.notes.slice(-15)}
     }
-    write(MEM,mem);return {reply,said};
+    write(MEM,mem);return {reply,said,english:m.english,action};
   }
 
-  const LIVE=`<meta name=viewport content="width=device-width,initial-scale=1"><body style="margin:0;background:linear-gradient(#fff,#ffe4f1);color:#3a2350;font:17px sans-serif;text-align:center;padding:28px 20px">
-<div id=orb style="width:120px;height:120px;border-radius:60px;margin:auto;background:radial-gradient(circle at 35% 30%,#ffc9e4,#c58bff);transition:transform .15s"></div><h3>Gulchapchap bilan ovozli suhbat</h3><p id=s>Ulanmoqda…</p><script>
-const s=document.getElementById('s'),orb=document.getElementById('orb');
+  // ---- Daftar uchun konspekt ----
+  const NOTES=DATA_DIR+'/notes.json',notes=load(NOTES,{});
+  const ytId=l=>(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/.exec(l.youtube||'')||[])[1];
+  const keyOf=l=>ytId(l)||(/(?:\/d\/|id=)([\w-]{20,})/.exec(l.drive||'')||[])[1]||l.title||'';
+  async function notebook(k,id){
+    if(Object.prototype.hasOwnProperty.call(notes,k))return notes[k];
+    const all=(db&&db.courses||[]).flatMap(c=>Array.isArray(c.lessons)?c.lessons:[]),l=all.find(x=>keyOf(x)===k);
+    if(!l)return null;
+    if(!quota(id))throw new Error('limit');
+    const have=db.ai&&db.ai[k]&&db.ai[k].summary,yt=ytId(l);
+    if(!have&&!yt&&!l.about)return null;
+    const ask='Shu dars bo\'yicha o\'quvchi DAFTARGA yozishi kerak bo\'lgan narsalarnigina yoz: asosiy qoidalar, ta\'riflar, formulalar, qadamlar. Barchasi bo\'lsin, ortiqcha gap, kirish, xulosa, vaqt belgilari va misol hikoyalar bo\'lmasin. O\'zbek tilida. Sarlavha "## " bilan, har band "- " bilan qisqa.\n\nDars: '+(l.title||'')+'\nTushuntirish: '+(l.about||'-')+(have?'\n\nDARS MATNI:\n'+have:'');
+    const parts=!have&&yt?[{file_data:{file_uri:'https://www.youtube.com/watch?v='+yt}},{text:ask}]:[{text:ask}];
+    const t=textOf(await gemini(CHAT_MODEL,{contents:[{role:'user',parts}],...(!have&&yt?{generationConfig:{mediaResolution:'MEDIA_RESOLUTION_LOW'}}:{})}));
+    if(!t)throw new Error('bo\'sh');
+    notes[k]=t;write(NOTES,notes);return t;
+  }
+
+  const TOOLS=[{functionDeclarations:[
+    {name:'timer',description:'Taymer qo\'yish',parameters:{type:'OBJECT',properties:{kind:{type:'STRING',enum:['eye','nap','m5','m10','custom']},minutes:{type:'NUMBER'}},required:['kind']}},
+    {name:'open',description:'Ilovada bo\'limni ochish',parameters:{type:'OBJECT',properties:{screen:{type:'STRING',enum:SCREENS}},required:['screen']}},
+    {name:'english',description:'Faqat ingliz tili rejimini yoqish yoki o\'chirish',parameters:{type:'OBJECT',properties:{on:{type:'BOOLEAN'}},required:['on']}}]}];
+  const LIVE=`<meta name=viewport content="width=device-width,initial-scale=1"><style>body{margin:0;background:linear-gradient(#fff,#ffe8f3);color:#3a2350;font:15px sans-serif;padding:8px 12px 12px}
+.m{padding:9px 13px;border-radius:18px;margin:0 40px 8px 0;background:#fff;white-space:pre-wrap}.u{margin:0 0 8px 40px;background:linear-gradient(90deg,#b983ff,#ff86be);color:#fff}
+#s{position:sticky;bottom:0;text-align:center;padding:8px;color:#8b3fd6;font-weight:bold}</style><div id=log></div><div id=s>Ulanmoqda…</div><script>
+const h=new URLSearchParams(location.hash.slice(1)),dictate=h.get('mode')==='dictate',log=document.getElementById('log'),s=document.getElementById('s');
+const bubble=(t,me)=>{const d=document.createElement('div');d.className='m'+(me?' u':'');d.textContent=t;log.appendChild(d);scrollTo(0,document.body.scrollHeight);return d};
+let english=false;
+if(!dictate){const j=JSON.parse(App.history());english=j.english;j.history.slice(-30).forEach(x=>bubble(x.text,x.role==='user'))}
+let you=null,ai=null,said='';
+const done=()=>{if(!dictate&&you&&ai)App.turn(you.textContent,ai.textContent);you=ai=null};
 (async()=>{try{
-const t=new URLSearchParams(location.hash.slice(1)).get('t'),mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+const mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
 const inp=new AudioContext({sampleRate:16000}),out=new AudioContext({sampleRate:24000});let at=0,playing=[];
-const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(t));ws.binaryType='arraybuffer';
-ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/__MODEL__',generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'__VOICE__'}}}},systemInstruction:{parts:[{text:__PERSONA__}]}}}));
+const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(h.get('t')));ws.binaryType='arraybuffer';
+ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/__MODEL__',generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'__VOICE__'}}}},inputAudioTranscription:{},outputAudioTranscription:{},
+...(dictate?{systemInstruction:{parts:[{text:'You are a silent transcriber. Reply only with a very short "mm".'}]}}:{tools:__TOOLS__,systemInstruction:{parts:[{text:__PERSONA__+(english?__ENGLISH__:'')}]}})}}));
 ws.onclose=()=>s.textContent='Suhbat tugadi';
 ws.onmessage=e=>{const m=JSON.parse(typeof e.data=='string'?e.data:new TextDecoder().decode(e.data));
-if(m.setupComplete){s.textContent='Gapiring, eshityapman 🎧';const p=inp.createScriptProcessor(4096,1,1);inp.createMediaStreamSource(mic).connect(p);p.connect(inp.destination);
-p.onaudioprocess=a=>{if(ws.readyState!=1)return;const f=a.inputBuffer.getChannelData(0),b=new Uint8Array(Int16Array.from(f,v=>Math.max(-1,Math.min(1,v))*32767).buffer);orb.style.transform='scale('+(1+Math.min(.3,Math.max(...f)))+')';ws.send(JSON.stringify({realtimeInput:{audio:{data:btoa(String.fromCharCode(...b)),mimeType:'audio/pcm;rate=16000'}}}))}}
-const c=m.serverContent;if(!c)return;if(c.interrupted){playing.forEach(x=>x.stop());playing=[];at=0}
-for(const part of c.modelTurn&&c.modelTurn.parts||[]){if(!part.inlineData)continue;const b=Uint8Array.from(atob(part.inlineData.data),x=>x.charCodeAt(0)),pcm=new Int16Array(b.buffer),buf=out.createBuffer(1,pcm.length,24000);buf.getChannelData(0).set(Float32Array.from(pcm,v=>v/32768));const n=out.createBufferSource();n.buffer=buf;n.connect(out.destination);at=Math.max(at,out.currentTime);n.start(at);at+=buf.duration;playing.push(n);n.onended=()=>playing=playing.filter(x=>x!==n)}}
-}catch(e){s.textContent='Xato: '+e.message}})();
-</script>`.replace('__MODEL__',LIVE_MODEL).replace('__VOICE__',TTS_VOICE).replace('__PERSONA__',JSON.stringify(PERSONA));
+if(m.setupComplete){s.textContent='🎙 Gapiring…';if(dictate)App.ready();const p=inp.createScriptProcessor(2048,1,1);inp.createMediaStreamSource(mic).connect(p);p.connect(inp.destination);
+p.onaudioprocess=a=>{if(ws.readyState!=1)return;const b=new Uint8Array(Int16Array.from(a.inputBuffer.getChannelData(0),v=>Math.max(-1,Math.min(1,v))*32767).buffer);ws.send(JSON.stringify({realtimeInput:{audio:{data:btoa(String.fromCharCode(...b)),mimeType:'audio/pcm;rate=16000'}}}))}}
+if(m.toolCall){ws.send(JSON.stringify({toolResponse:{functionResponses:m.toolCall.functionCalls.map(f=>{App.action(JSON.stringify({...f.args,type:f.name}));return {id:f.id,name:f.name,response:{ok:true}}})}}))}
+const c=m.serverContent;if(!c)return;
+if(c.inputTranscription&&c.inputTranscription.text){if(dictate){said+=c.inputTranscription.text;App.dictate(said.trim())}else{if(ai)done();you=you||bubble('',true);you.textContent+=c.inputTranscription.text}}
+if(dictate)return;
+if(c.outputTranscription&&c.outputTranscription.text){ai=ai||bubble('',false);ai.textContent+=c.outputTranscription.text;scrollTo(0,document.body.scrollHeight)}
+if(c.interrupted){playing.forEach(x=>x.stop());playing=[];at=0;done()}
+for(const part of c.modelTurn&&c.modelTurn.parts||[]){if(!part.inlineData)continue;const b=Uint8Array.from(atob(part.inlineData.data),x=>x.charCodeAt(0)),pcm=new Int16Array(b.buffer),buf=out.createBuffer(1,pcm.length,24000);buf.getChannelData(0).set(Float32Array.from(pcm,v=>v/32768));const n=out.createBufferSource();n.buffer=buf;n.connect(out.destination);at=Math.max(at,out.currentTime);n.start(at);at+=buf.duration;playing.push(n);n.onended=()=>playing=playing.filter(x=>x!==n)}
+if(c.turnComplete)done()}
+}catch(e){s.textContent='Xato: '+e.message;if(dictate)App.fail(e.message)}})();
+</script>`.replace('__MODEL__',LIVE_MODEL).replace('__VOICE__',TTS_VOICE).replace('__TOOLS__',()=>JSON.stringify(TOOLS)).replace('__PERSONA__',()=>JSON.stringify(PERSONA)).replace('__ENGLISH__',()=>JSON.stringify(ENGLISH));
 
   const json=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body))};
   async function api(req,res,u,body,user){
@@ -118,15 +177,32 @@ for(const part of c.modelTurn&&c.modelTurn.parts||[]){if(!part.inlineData)contin
       const k=u.searchParams.get('k');if(!Object.prototype.hasOwnProperty.call(PHRASES,k))return json(res,404,{error:'Topilmadi'});
       const data=await voice(k);res.writeHead(200,{'Content-Type':'audio/wav'});return res.end(data);
     }
-    if(path==='/api/helper/history')return json(res,200,{history:(mem[id]||{}).history||[]});
-    if(path==='/api/helper/new'&&req.method==='POST'){if(mem[id]){mem[id]={history:[],notes:mem[id].notes,n:mem[id].n};write(MEM,mem)}return json(res,200,{})}
+    if(path==='/api/helper/history'){const m=box(id),c=current(m);return json(res,200,{history:c.history,english:m.english,chat:c.id})}
+    if(path==='/api/helper/chats'){const m=box(id);return json(res,200,{current:m.cur,chats:[...m.chats].sort((a,b)=>b.ts-a.ts).map(c=>({id:c.id,title:c.title,ts:c.ts,count:c.history.length}))})}
+    if(path==='/api/helper/open'&&req.method==='POST'){const m=box(id);if(m.chats.some(c=>c.id===body.id)){m.cur=body.id;write(MEM,mem)}return json(res,200,{})}
+    if(path==='/api/helper/new'&&req.method==='POST'){const m=box(id);if(current(m).history.length){const c=fresh();m.chats=[...m.chats,c].slice(-30);m.cur=c.id;write(MEM,mem)}return json(res,200,{})}
     if(path==='/api/helper/clear'&&req.method==='POST'){delete mem[id];write(MEM,mem);return json(res,200,{})}
+    if(path==='/api/helper/english'&&req.method==='POST'){box(id).english=!!body.on;write(MEM,mem);return json(res,200,{})}
+    if(path==='/api/helper/turn'&&req.method==='POST'){
+      const u=String(body.user||'').trim().slice(0,2000),r=String(body.model||'').trim().slice(0,4000);
+      if(u&&r){add(current(box(id)),u,r);write(MEM,mem)}return json(res,200,{});
+    }
+    if(path==='/api/helper/say'&&req.method==='POST'){
+      const text=String(body.text||'').trim().slice(0,1500);
+      if(!text)return json(res,400,{error:'Matn yo\'q'});
+      if(!quota(id))return json(res,429,{error:'Bugungi AI limiti tugadi'});
+      const data=await voice('say',text);res.writeHead(200,{'Content-Type':'audio/wav'});return res.end(data);
+    }
+    if(path==='/api/helper/notes'){
+      const t=await notebook(String(u.searchParams.get('k')||''),id);
+      return t?json(res,200,{summary:t}):json(res,404,{error:'Bu darsni AI ko\'ra olmaydi: YouTube havolasi yoki tushuntirish kerak'});
+    }
     if(path==='/api/helper/chat'&&req.method==='POST'){
       const text=String(body.text||'').trim().slice(0,2000),audio=String(body.audio||'');
       if(!text&&!audio)return json(res,400,{error:'Savol yozing'});
       if(busy.has(id))return json(res,429,{error:'Oldingi javob hali kelmadi'});
       if(!quota(id))return json(res,429,{error:'Bugungi AI limiti tugadi'});
-      busy.add(id);try{return json(res,200,await chat(id,text,audio))}finally{busy.delete(id)}
+      busy.add(id);try{return json(res,200,await chat(id,text,audio,String(body.context||'').slice(0,800),String(body.replyTo||'').slice(0,500)))}finally{busy.delete(id)}
     }
     if(path==='/api/helper/live'&&req.method==='POST'){
       if(!quota(id))return json(res,429,{error:'Bugungi AI limiti tugadi'});
