@@ -37,7 +37,18 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
     if(!ext)return '';const f=rnd()+'.'+ext;fs.writeFileSync(DIR+'/'+f,d);return f;
   }
   const remove=f=>{if(f)try{fs.unlinkSync(DIR+'/'+f)}catch(e){}};
+  // serverdagi Gemini ilova haqidagi faktlardan tavsif yozadi (saqlashni admin o'zi bosadi)
+  const FACTS='Mnemo AI - Android ilova. Video darslar (ko\'rib coin yig\'iladi). Xotira mashqlari: sonlar, so\'zlar, kartalar, ismlar va yuzlar. Kunlik missiyalar, koinot xaritasi, streak. AI yordamchi: matn va ovoz bilan savol. Do\'stlar: chat, umumiy guruh, ovozli muloqot, obuna. Haftalik va oylik reyting. Ikonkalar bozori: 18 ta ikonka, har biri 100 coin. Kirish Telegram orqali.';
+  async function write(res){
+    const {GEMINI_API_KEY:key,GEMINI_BASE:base='https://generativelanguage.googleapis.com',CHAT_MODEL:model='gemini-3.5-flash-lite'}=process.env;
+    const r=await fetch(`${base}/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},signal:AbortSignal.timeout(60000),
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:'Ilova do\'koni uchun o\'zbek tilida (lotin) to\'liq, jozibali tavsif yoz. 2500 belgidan oshmasin. Markdown belgilarisiz, bo\'limlarni emoji bilan boshla. Faqat shu faktlardan foydalan, yangi imkoniyat yoki raqam o\'ylab topma:\n'+FACTS}]}]})});
+    const j=await r.json(),text=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim();
+    if(!r.ok||!text)throw new Error('ai '+r.status);
+    json(res,200,{text:text.slice(0,3000)});
+  }
   function admin(res,b){
+    if(b.action==='ai')return write(res).catch(e=>{console.log(e.message);json(res,502,{error:'AI javob bermadi, qayta urinib ko\'ring'})});
     if(b.action==='link')return json(res,200,{apk:social.link()});
     if(b.action==='save'){
       const apk=String(b.apk||'').trim();
