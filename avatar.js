@@ -79,6 +79,8 @@ async function onUpdate(x){
 const social=require('./social.js')({DATA_DIR,ADMIN_ID,photoOf:id=>(list[id]&&list[id].url)||''});
 const helper=require('./helper.js')({DATA_DIR,ADMIN_ID,HOST:process.env.RAILWAY_PUBLIC_DOMAIN,userOf,tg:api});
 const createServer=http.createServer;
+const call=require('./call.js')({userOf,social,photoOf:id=>(list[id]&&list[id].url)||''});
+social.live=call.count;
 // Har akkauntning coin, foiz, streak va natijalari alohida faylda (ilova birlashtirib yuboradi)
 const STATES=DATA_DIR+'/state';
 fs.mkdirSync(STATES,{recursive:true});
@@ -98,7 +100,7 @@ function state(req,res){
     fs.writeFileSync(file+'.tmp',JSON.stringify(st));fs.renameSync(file+'.tmp',file);send(200,{});
   }catch(e){console.log(e.message);send(400,{error:'JSON xato'})}});
 }
-http.createServer=handler=>createServer.call(http,(req,res)=>{
+http.createServer=handler=>{const server=createServer.call(http,(req,res)=>{
   if(helper.handle(req,res))return;
   if(req.url.split('?')[0]==='/api/state')return state(req,res);
   if(req.url.startsWith('/api/social/')){
@@ -117,7 +119,7 @@ http.createServer=handler=>createServer.call(http,(req,res)=>{
   const chunks=[];let size=0;
   req.on('data',d=>{size+=d.length;if(size>LIMIT*1.5)return req.destroy();chunks.push(d)});
   req.on('end',async()=>{try{send(...await upload(user,Buffer.concat(chunks).toString()))}catch(e){console.log(e.message);send(500,{error:'Server xatosi'})}});
-});
+});server.on('upgrade',call.upgrade);return server};
 global.fetch=async(url,opts)=>{
   const r=await realFetch(url,opts);
   if(!String(url).endsWith('/getUpdates'))return r;
