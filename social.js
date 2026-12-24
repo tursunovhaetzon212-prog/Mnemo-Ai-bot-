@@ -29,7 +29,7 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   const ranking=()=>{const ids=Object.keys(db.users).sort((a,b)=>score(db.users[b])-score(db.users[a]));return {ids,ranks:new Map(ids.map((id,i)=>[id,i+1]))}};
 
   function run(method,path,query,body,user){
-    const u=me(user);u.seen=Date.now();
+    const u=me(user);if(path!=='inbox')u.seen=Date.now(); // fon tekshiruvi onlayn hisoblanmaydi
     if(method==='POST'&&path==='me'){u.lessons=int(body.lessons);u.streak=int(body.streak);u.coins=int(body.coins);save();return [200,{}]}
     if(method==='GET'&&path==='users'){
       const q=String(query.get('q')||'').toLowerCase(),{ids,ranks}=ranking();
