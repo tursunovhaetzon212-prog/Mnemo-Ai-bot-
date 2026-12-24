@@ -1,0 +1,37 @@
+<!doctype html><html lang="uz"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mnemo AI</title><link rel="icon" href="/site-img/icon">
+<style>
+:root{--bg:#f3f1fc;--ink:#17123a;--mute:#6b668c;--glass:#ffffffa8;--line:#17123a18}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0b24;--ink:#f4f2ff;--mute:#a8a2cc;--glass:#ffffff10;--line:#ffffff1f}}
+*{box-sizing:border-box;margin:0}body{font:16px/1.55 -apple-system,system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:20px 16px 60px}
+body:before,body:after{content:"";position:fixed;width:70vmax;height:70vmax;border-radius:50%;z-index:-1;filter:blur(90px);opacity:.4;background:#6d4dff;top:-25vmax;left:-20vmax;animation:drift 16s ease-in-out infinite alternate}
+body:after{background:#d65cf0;top:auto;left:auto;bottom:-30vmax;right:-25vmax;animation-delay:-8s}@keyframes drift{to{transform:translate(12vmax,8vmax)}}
+main{max-width:760px;margin:auto}section{background:var(--glass);border:1px solid var(--line);border-radius:26px;padding:20px;margin-top:16px;backdrop-filter:blur(24px)}
+header{display:flex;gap:18px;align-items:center}#icon{width:clamp(108px,30vw,160px);aspect-ratio:1;border-radius:22%;object-fit:cover;box-shadow:0 14px 36px #3b23a866;animation:pop .7s cubic-bezier(.2,1.5,.4,1)}@keyframes pop{from{transform:scale(.6);opacity:0}}
+h1{font-size:clamp(24px,6vw,36px);line-height:1.15}h2{font-size:21px;margin-bottom:12px}p,small{color:var(--mute)}
+.btn{display:inline-block;margin-top:12px;border:0;border-radius:99px;padding:10px 26px;background:#5b46e8;color:#fff;font:700 16px inherit;text-decoration:none;cursor:pointer;transition:transform .15s}.btn:active{transform:scale(.93)}
+#stats{display:flex;justify-content:space-around;text-align:center}#stats b{display:block;font-size:24px}
+#shots{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory}#shots img{height:420px;border-radius:20px;scroll-snap-align:center;cursor:zoom-in}
+#desc{white-space:pre-line}
+#stars button{background:none;border:0;font-size:38px;color:var(--line);cursor:pointer;transition:transform .15s}#stars button.on{color:#ffb829;transform:scale(1.15)}
+input,textarea{width:100%;margin-top:8px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--glass);color:inherit;font:inherit}
+.r{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}.r i{color:#ffb829;font-style:normal}
+dialog{border:0;background:none;margin:auto}dialog::backdrop{background:#000c;backdrop-filter:blur(8px)}dialog img{max-width:92vw;max-height:88vh;border-radius:18px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style><main>
+<header><img id="icon" src="/site-img/icon" alt="Ilova ikonkasi"><div><h1 id="title"></h1><p id="subtitle"></p><a class="btn" id="get" href="/download">Yuklab olish</a></div></header>
+<section id="stats"></section><section id="shotbox" hidden><h2>Skrinshotlar</h2><div id="shots"></div></section>
+<section><h2>Ilova haqida</h2><p id="desc"></p></section>
+<section><h2>Baho bering</h2><div id="stars"></div><input id="name" maxlength="40" placeholder="Ismingiz"><textarea id="text" maxlength="500" rows="3" placeholder="Fikringiz"></textarea><button class="btn" id="send">Yuborish</button> <small id="msg"></small></section>
+<section><h2>Sharhlar</h2><div id="list"></div></section></main><dialog onclick="this.close()"><img id="big" alt=""></dialog>
+<script>
+const $=id=>document.getElementById(id),el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x||'';if(c)e.className=c;return e};let mine=0;
+for(let i=1;i<=5;i++){const b=el('button','★');b.ariaLabel=i+' yulduz';b.onclick=()=>{mine=i;[...$('stars').children].forEach((s,j)=>s.classList.toggle('on',j<i))};$('stars').append(b)}
+async function load(){const d=await(await fetch('/api/site')).json(),n=d.reviews.length;
+ document.title=d.title;for(const k of ['title','subtitle'])$(k).textContent=d[k];$('desc').textContent=d.description;
+ if(!d.ready){$('get').textContent='Tez orada';$('get').removeAttribute('href')}
+ $('stats').replaceChildren(...[[n?(d.reviews.reduce((a,r)=>a+r.stars,0)/n).toFixed(1)+' ★':'–',n+' ta baho'],[d.downloads,'yuklab olish'],['Android','platforma']].map(([a,b])=>{const e=el('div');e.append(el('b',a),el('small',b));return e}));
+ $('shotbox').hidden=!d.shots.length;$('shots').replaceChildren(...d.shots.map(f=>{const i=new Image();i.src='/site-img/'+f;i.alt='Skrinshot';i.onclick=()=>{$('big').src=i.src;document.querySelector('dialog').showModal()};return i}));
+ $('list').replaceChildren(...(n?d.reviews.slice(0,30).map(r=>{const e=el('div','','r');e.append(el('b',r.name+' '),el('i','★'.repeat(r.stars)),el('p',r.text));return e}):[el('p','Hali sharh yo‘q. Birinchi bo‘lib baho bering.')]))}
+$('send').onclick=async()=>{const r=await fetch('/api/site/review',{method:'POST',body:JSON.stringify({stars:mine,name:$('name').value,text:$('text').value})});$('msg').textContent=r.ok?'Rahmat, baho qabul qilindi':(await r.json()).error;if(r.ok)load()};
+load();
+</script></html>
