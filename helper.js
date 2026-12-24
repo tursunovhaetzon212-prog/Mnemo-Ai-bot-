@@ -89,6 +89,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg})=>{
     const out=textOf(await gemini(CHAT_MODEL,{systemInstruction:{parts:[{text:PERSONA+(m.english?ENGLISH:'')+
         '\n\nIlovadagi holati: '+(context||'-')+'\nXotirangdagi qaydlar:\n'+(m.notes.join('\n')||'-')+
         '\n\nFaqat JSON qaytar: {"reply":"javob","heard":"ovozli xabar matni yoki bo\'sh","remember":"keyin kerak bo\'ladigan fakt: maqsad, qilgan xatosi, chiqargan xulosasi, qiyinchiligi; bo\'lmasa bo\'sh. Parol, karta, sog\'liq kabi sirlarni yozma",'+
+        '"title":"shu suhbat mavzusining 2-4 so\'zli qisqa nomi",'+
         '"english":true yoki false (faqat foydalanuvchi ingliz tili rejimini yoqish/o\'chirishni so\'rasa, aks holda null),'+
         '"action":null yoki {"type":"timer","kind":"eye|nap|m5|m10|custom","minutes":son} yoki {"type":"open","screen":"'+SCREENS.join('|')+'"} (faqat so\'ralganda)}'}]},
       contents:[...c.history.slice(-20).map(h=>({role:h.role,parts:[{text:h.text}]})),{role:'user',parts}],generationConfig:{responseMimeType:'application/json'}}));
@@ -99,6 +100,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg})=>{
     if(typeof j.english==='boolean')m.english=j.english;
     if(mem[id]!==m)return {reply,said,english:m.english,action}; // shu orada tozalangan
     add(c,said,reply);
+    if(!c.named&&j.title){c.title=String(j.title).slice(0,40);c.named=true}
     if(j.remember)m.notes.push(String(j.remember).slice(0,200));
     // bir necha so'rovda bir eslatmalar saralanadi
     if(++m.n%10===0&&m.notes.length>15){
@@ -106,6 +108,13 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg})=>{
         if(Array.isArray(keep))m.notes=keep.slice(0,12).map(String)}catch(e){m.notes=m.notes.slice(-15)}
     }
     write(MEM,mem);return {reply,said,english:m.english,action};
+  }
+
+  // nomlanmagan chatga (masalan, ovozli suhbat) mazmuniga qarab nom beriladi
+  async function nameChat(c){
+    if(c.named||!c.history.length)return;
+    try{const t=textOf(await gemini(CHAT_MODEL,{contents:[{role:'user',parts:[{text:'Quyidagi suhbat mavzusiga 2-4 so\'zli qisqa o\'zbekcha nom ber. Faqat nomni yoz.\n'+c.history.slice(0,4).map(h=>h.text.slice(0,300)).join('\n')}]}]})).replace(/["*#\n]/g,' ').trim().slice(0,40);
+      if(t){c.title=t;c.named=true;write(MEM,mem)}}catch(e){console.log('title',e.message)}
   }
 
   // ---- Daftar uchun konspekt ----
@@ -130,32 +139,52 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg})=>{
     {name:'timer',description:'Taymer qo\'yish',parameters:{type:'OBJECT',properties:{kind:{type:'STRING',enum:['eye','nap','m5','m10','custom']},minutes:{type:'NUMBER'}},required:['kind']}},
     {name:'open',description:'Ilovada bo\'limni ochish',parameters:{type:'OBJECT',properties:{screen:{type:'STRING',enum:SCREENS}},required:['screen']}},
     {name:'english',description:'Faqat ingliz tili rejimini yoqish yoki o\'chirish',parameters:{type:'OBJECT',properties:{on:{type:'BOOLEAN'}},required:['on']}}]}];
-  const LIVE=`<meta name=viewport content="width=device-width,initial-scale=1"><style>body{margin:0;background:linear-gradient(#fff,#ffe8f3);color:#3a2350;font:15px sans-serif;padding:8px 12px 12px}
-.m{padding:9px 13px;border-radius:18px;margin:0 40px 8px 0;background:#fff;white-space:pre-wrap}.u{margin:0 0 8px 40px;background:linear-gradient(90deg,#b983ff,#ff86be);color:#fff}
-#s{position:sticky;bottom:0;text-align:center;padding:8px;color:#8b3fd6;font-weight:bold}</style><div id=log></div><div id=s>Ulanmoqda…</div><script>
-const h=new URLSearchParams(location.hash.slice(1)),dictate=h.get('mode')==='dictate',log=document.getElementById('log'),s=document.getElementById('s');
-const bubble=(t,me)=>{const d=document.createElement('div');d.className='m'+(me?' u':'');d.textContent=t;log.appendChild(d);scrollTo(0,document.body.scrollHeight);return d};
+  const LIVE=`<meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;height:100%;overflow:hidden;background:linear-gradient(#fff,#ffe8f3);color:#3a2350;font:15px sans-serif;user-select:none}
+body{display:flex;flex-direction:column}#log{display:none;flex:1;overflow-y:auto;padding:8px 12px}
+.m{padding:9px 13px;border-radius:18px;margin:0 40px 8px 0;background:#fff;white-space:pre-wrap;box-shadow:0 2px 8px #c58bff22}.u{margin:0 0 8px 40px;background:linear-gradient(90deg,#b983ff,#ff86be);color:#fff}
+#stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none}
+#orb{position:relative;width:190px;height:190px;transition:width .35s,height .35s}
+#orb i{position:absolute;inset:0;border-radius:46% 54% 52% 48%/50% 46% 54% 50%;background:conic-gradient(#9ec5ff,#c9a7ff,#ffafcf,#ffd59e,#aee9c0,#9ec5ff);animation:spin 9s linear infinite;opacity:.55;transition:transform .09s}
+#orb i:nth-child(2){animation-duration:6s;animation-direction:reverse;opacity:.6}#orb i:nth-child(3){inset:17%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#e3b8ff 45%,#ff8cc0);opacity:1;animation:breathe 3.2s ease-in-out infinite}
+@keyframes spin{to{rotate:360deg}}@keyframes breathe{50%{scale:1.07}}
+#grip{width:42px;height:5px;border-radius:3px;background:#c9a7ff;margin-top:34px;opacity:.6}
+#s{min-height:20px;margin-top:14px;color:#8b3fd6;text-align:center;padding:0 20px}
+body.chat #log{display:block}body.chat #stage{flex:none;padding:6px 0 4px}body.chat #orb{width:76px;height:76px}body.chat #grip{order:-1;margin:0 0 10px}body.chat #s{margin-top:4px}
+</style><div id=log></div><div id=stage><div id=orb><i></i><i></i><i></i></div><div id=grip></div><div id=s></div></div><script>
+const h=new URLSearchParams(location.hash.slice(1)),dictate=h.get('mode')==='dictate',log=document.getElementById('log'),s=document.getElementById('s'),stage=document.getElementById('stage'),rings=document.querySelectorAll('#orb i');
+const bottom=()=>{log.scrollTop=log.scrollHeight};
+const bubble=(t,me)=>{const d=document.createElement('div');d.className='m'+(me?' u':'');d.textContent=t;log.appendChild(d);bottom();return d};
 let english=false;
 if(!dictate){const j=JSON.parse(App.history());english=j.english;j.history.slice(-30).forEach(x=>bubble(x.text,x.role==='user'))}
-let you=null,ai=null,said='';
+// dumaloqni pastga sursangiz chat ochiladi, tepaga sursangiz yana o'rtaga qaytadi
+let y0=null;
+stage.addEventListener('pointerdown',e=>{y0=e.clientY;stage.setPointerCapture(e.pointerId)});
+stage.addEventListener('pointerup',e=>{if(y0===null)return;const d=e.clientY-y0;y0=null;if(d>40)document.body.className='chat';else if(d<-40)document.body.className='';bottom()});
+let you=null,ai=null,said='',level=0,speaker=null;
 const done=()=>{if(!dictate&&you&&ai)App.turn(you.textContent,ai.textContent);you=ai=null};
 (async()=>{try{
 const mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
 const inp=new AudioContext({sampleRate:16000}),out=new AudioContext({sampleRate:24000});let at=0,playing=[];
+speaker=out.createAnalyser();speaker.fftSize=256;speaker.connect(out.destination);const wave=new Uint8Array(256);
+// dumaloq sizning va AI ovoziga qarab qimirlaydi
+(function move(){speaker.getByteTimeDomainData(wave);let v=0;for(const x of wave)v=Math.max(v,Math.abs(x-128)/128);v=Math.min(1,Math.max(v,level)*1.8);
+rings[0].style.transform='scale('+(1+v*.34)+')';rings[1].style.transform='scale('+(1+v*.2)+')';level*=.88;requestAnimationFrame(move)})();
 const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(h.get('t')));ws.binaryType='arraybuffer';
 ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/__MODEL__',generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'__VOICE__'}}}},inputAudioTranscription:{},outputAudioTranscription:{},
 ...(dictate?{systemInstruction:{parts:[{text:'You are a silent transcriber. Reply only with a very short "mm".'}]}}:{tools:__TOOLS__,systemInstruction:{parts:[{text:__PERSONA__+(english?__ENGLISH__:'')}]}})}}));
 ws.onclose=()=>s.textContent='Suhbat tugadi';
 ws.onmessage=e=>{const m=JSON.parse(typeof e.data=='string'?e.data:new TextDecoder().decode(e.data));
-if(m.setupComplete){s.textContent='🎙 Gapiring…';if(dictate)App.ready();const p=inp.createScriptProcessor(2048,1,1);inp.createMediaStreamSource(mic).connect(p);p.connect(inp.destination);
-p.onaudioprocess=a=>{if(ws.readyState!=1)return;const b=new Uint8Array(Int16Array.from(a.inputBuffer.getChannelData(0),v=>Math.max(-1,Math.min(1,v))*32767).buffer);ws.send(JSON.stringify({realtimeInput:{audio:{data:btoa(String.fromCharCode(...b)),mimeType:'audio/pcm;rate=16000'}}}))}}
+if(m.setupComplete){if(dictate)App.ready();const p=inp.createScriptProcessor(1024,1,1);inp.createMediaStreamSource(mic).connect(p);p.connect(inp.destination);
+p.onaudioprocess=a=>{if(ws.readyState!=1)return;const f=a.inputBuffer.getChannelData(0);let top=0;for(const v of f)top=Math.max(top,Math.abs(v));level=Math.max(level,top);
+const b=new Uint8Array(Int16Array.from(f,v=>Math.max(-1,Math.min(1,v))*32767).buffer);ws.send(JSON.stringify({realtimeInput:{audio:{data:btoa(String.fromCharCode(...b)),mimeType:'audio/pcm;rate=16000'}}}))}}
 if(m.toolCall){ws.send(JSON.stringify({toolResponse:{functionResponses:m.toolCall.functionCalls.map(f=>{App.action(JSON.stringify({...f.args,type:f.name}));return {id:f.id,name:f.name,response:{ok:true}}})}}))}
 const c=m.serverContent;if(!c)return;
-if(c.inputTranscription&&c.inputTranscription.text){if(dictate){said+=c.inputTranscription.text;App.dictate(said.trim())}else{if(ai)done();you=you||bubble('',true);you.textContent+=c.inputTranscription.text}}
+if(c.inputTranscription&&c.inputTranscription.text){if(dictate){said+=c.inputTranscription.text;App.dictate(said.trim())}else{if(ai)done();you=you||bubble('',true);you.textContent+=c.inputTranscription.text;bottom()}}
 if(dictate)return;
-if(c.outputTranscription&&c.outputTranscription.text){ai=ai||bubble('',false);ai.textContent+=c.outputTranscription.text;scrollTo(0,document.body.scrollHeight)}
+if(c.outputTranscription&&c.outputTranscription.text){ai=ai||bubble('',false);ai.textContent+=c.outputTranscription.text;bottom()}
 if(c.interrupted){playing.forEach(x=>x.stop());playing=[];at=0;done()}
-for(const part of c.modelTurn&&c.modelTurn.parts||[]){if(!part.inlineData)continue;const b=Uint8Array.from(atob(part.inlineData.data),x=>x.charCodeAt(0)),pcm=new Int16Array(b.buffer),buf=out.createBuffer(1,pcm.length,24000);buf.getChannelData(0).set(Float32Array.from(pcm,v=>v/32768));const n=out.createBufferSource();n.buffer=buf;n.connect(out.destination);at=Math.max(at,out.currentTime);n.start(at);at+=buf.duration;playing.push(n);n.onended=()=>playing=playing.filter(x=>x!==n)}
+for(const part of c.modelTurn&&c.modelTurn.parts||[]){if(!part.inlineData)continue;const b=Uint8Array.from(atob(part.inlineData.data),x=>x.charCodeAt(0)),pcm=new Int16Array(b.buffer),buf=out.createBuffer(1,pcm.length,24000);buf.getChannelData(0).set(Float32Array.from(pcm,v=>v/32768));const n=out.createBufferSource();n.buffer=buf;n.connect(speaker);at=Math.max(at,out.currentTime);n.start(at);at+=buf.duration;playing.push(n);n.onended=()=>playing=playing.filter(x=>x!==n)}
 if(c.turnComplete)done()}
 }catch(e){s.textContent='Xato: '+e.message;if(dictate)App.fail(e.message)}})();
 </script>`.replace('__MODEL__',LIVE_MODEL).replace('__VOICE__',TTS_VOICE).replace('__TOOLS__',()=>JSON.stringify(TOOLS)).replace('__PERSONA__',()=>JSON.stringify(PERSONA)).replace('__ENGLISH__',()=>JSON.stringify(ENGLISH));
@@ -178,14 +207,14 @@ if(c.turnComplete)done()}
       const data=await voice(k);res.writeHead(200,{'Content-Type':'audio/wav'});return res.end(data);
     }
     if(path==='/api/helper/history'){const m=box(id),c=current(m);return json(res,200,{history:c.history,english:m.english,chat:c.id})}
-    if(path==='/api/helper/chats'){const m=box(id);return json(res,200,{current:m.cur,chats:[...m.chats].sort((a,b)=>b.ts-a.ts).map(c=>({id:c.id,title:c.title,ts:c.ts,count:c.history.length}))})}
+    if(path==='/api/helper/chats'){const m=box(id);await Promise.all(m.chats.filter(c=>!c.named&&c.history.length).slice(-3).map(nameChat));return json(res,200,{current:m.cur,chats:[...m.chats].sort((a,b)=>b.ts-a.ts).map(c=>({id:c.id,title:c.title,ts:c.ts,count:c.history.length}))})}
     if(path==='/api/helper/open'&&req.method==='POST'){const m=box(id);if(m.chats.some(c=>c.id===body.id)){m.cur=body.id;write(MEM,mem)}return json(res,200,{})}
     if(path==='/api/helper/new'&&req.method==='POST'){const m=box(id);if(current(m).history.length){const c=fresh();m.chats=[...m.chats,c].slice(-30);m.cur=c.id;write(MEM,mem)}return json(res,200,{})}
     if(path==='/api/helper/clear'&&req.method==='POST'){delete mem[id];write(MEM,mem);return json(res,200,{})}
     if(path==='/api/helper/english'&&req.method==='POST'){box(id).english=!!body.on;write(MEM,mem);return json(res,200,{})}
     if(path==='/api/helper/turn'&&req.method==='POST'){
       const u=String(body.user||'').trim().slice(0,2000),r=String(body.model||'').trim().slice(0,4000);
-      if(u&&r){add(current(box(id)),u,r);write(MEM,mem)}return json(res,200,{});
+      if(u&&r){const c=current(box(id));add(c,u,r);write(MEM,mem);nameChat(c)}return json(res,200,{});
     }
     if(path==='/api/helper/say'&&req.method==='POST'){
       const text=String(body.text||'').trim().slice(0,1500);
