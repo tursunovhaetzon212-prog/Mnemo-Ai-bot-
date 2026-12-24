@@ -38,6 +38,13 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   function run(method,path,query,body,user){
     const u=me(user);if(path!=='inbox')u.seen=Date.now(); // fon tekshiruvi onlayn hisoblanmaydi
     if(method==='POST'&&path==='me'){const fresh=!u.week&&!u.coins;roll(u,fresh?int(body.coins):u.coins);u.lessons=int(body.lessons);u.streak=int(body.streak);u.coins=int(body.coins);save();return [200,{}]}
+    if(path==='link'){ // ilovani yuklab olish havolasi, faqat admin o'zgartiradi
+      if(method==='GET')return [200,{url:db.link||''}];
+      if(!isAdmin(user.id))return [403,{error:'Faqat admin o\'zgartira oladi'}];
+      const url=String(body.url||'').trim();
+      if(url&&!(/^https?:\/\/[^\s]+\.[^\s]+$/.test(url)&&url.length<=500))return [400,{error:'Havola https:// bilan boshlanishi kerak'}];
+      db.link=url;save();return [200,{url}];
+    }
     if(method==='GET'&&path==='users'&&query.get('period')){
       const p=['week','month'].includes(query.get('period'))?query.get('period'):'all';
       const ids=Object.keys(db.users).sort((a,b)=>gain(db.users[b],p)-gain(db.users[a],p)||db.users[b].coins-db.users[a].coins);
@@ -46,7 +53,7 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
     }
     if(method==='GET'&&path==='users'){
       const q=String(query.get('q')||'').toLowerCase(),{ids,ranks}=ranking();
-      return [200,{total:ids.length,me:card(user.id,user.id,ranks),users:ids.filter(id=>db.users[id].name.toLowerCase().includes(q)).slice(0,60).map(id=>card(id,user.id,ranks))}];
+      return [200,{total:ids.length,me:card(user.id,user.id,ranks),users:ids.filter(id=>db.users[id].name.toLowerCase().includes(q)).slice(0,5000).map(id=>card(id,user.id,ranks))}];
     }
     if(method==='GET'&&path==='user'){
       const id=String(query.get('id'));
@@ -132,5 +139,6 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   handle.can=(a,b)=>a!==b&&!!own(db.users,a)&&!!own(db.users,b)&&!db.users[a].blocked.includes(b)&&!db.users[b].blocked.includes(a);
   handle.topic=()=>db.pin?db.pin.text:'';
   handle.live=()=>0;
+  handle.link=()=>db.link||'';
   return handle;
 };
