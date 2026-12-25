@@ -31,15 +31,26 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   const roll=(u,start)=>{const k=keys();for(const p of ['week','month'])if(!u[p]||u[p].key!==k[p])u[p]={key:k[p],base:start}};
   const gain=(u,p)=>p==='all'?u.coins:u[p]&&u[p].key===keys()[p]?Math.max(0,u.coins-u[p].base):0;
   const tooFast=id=>{const now=Date.now(),a=(recent.get(id)||[]).filter(t=>now-t<60000);a.push(now);recent.set(id,a);return a.length>20};
+  // @username: lotin kichik harflari, raqam va "_", takrorlanmaydi
+  const LAT={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'yo',ж:'j',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'x',ц:'ts',ч:'ch',ш:'sh',щ:'sh',ы:'i',э:'e',ю:'yu',я:'ya',ғ:'g',қ:'q',ҳ:'h',ҷ:'j',ӣ:'i',ӯ:'o',ў:'o'};
+  const taken=(n,id)=>Object.keys(db.users).some(k=>k!==id&&db.users[k].username===n);
+  const giveName=id=>{
+    const u=db.users[id];if(u.username)return false;
+    let base=[...String(u.name||'').toLowerCase()].map(c=>LAT[c]!==undefined?LAT[c]:c).join('').replace(/[^a-z0-9]+/g,'_').replace(/^[^a-z]+|_+$/g,'').slice(0,16);
+    if(base.length<4)base=base?base+'_user':'user';
+    let n=base,i=1;while(taken(n,id))n=base+ ++i;
+    u.username=n;return true;
+  };
+  if(Object.keys(db.users).map(giveName).some(Boolean))save();
   const me=user=>{
     let u=own(db.users,user.id);
     if(!u)u=db.users[user.id]={lessons:0,streak:0,coins:0,follows:[],blocked:[],seen:0};
-    u.name=user.name;return u;
+    u.name=user.name;if(giveName(user.id))save();return u;
   };
   const score=u=>u.lessons*20+u.streak*10+u.coins;
   function card(id,viewer,ranks){
     const u=db.users[id],v=db.users[viewer];
-    return {id,name:u.name,lessons:u.lessons,streak:u.streak,coins:u.coins,score:score(u),rank:ranks.get(id),
+    return {id,name:u.name,username:u.username||'',lessons:u.lessons,streak:u.streak,coins:u.coins,score:score(u),rank:ranks.get(id),
       followers:Object.values(db.users).filter(x=>x.follows.includes(id)).length,following:u.follows.length,
       followed:v.follows.includes(id),blocked:v.blocked.includes(id),self:id===viewer,
       online:!u.blocked.includes(viewer)&&Date.now()-u.seen<120000,seen:u.blocked.includes(viewer)?0:u.seen,photo:photoOf(id),admin:isAdmin(id)};
@@ -48,6 +59,12 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
 
   function run(method,path,query,body,user){
     const u=me(user);if(path!=='inbox')u.seen=Date.now(); // fon tekshiruvi onlayn hisoblanmaydi
+    if(method==='POST'&&path==='username'){
+      const n=String(body.username||'').trim().replace(/^@/,'').toLowerCase();
+      if(!/^[a-z][a-z0-9_]{3,19}$/.test(n))return [400,{error:'4–20 ta lotin harfi, raqam yoki _ bo\'lsin, harf bilan boshlansin'}];
+      if(taken(n,user.id))return [409,{error:'Bu username band'}];
+      u.username=n;save();return [200,{username:n}];
+    }
     if(method==='POST'&&path==='me'){const fresh=!u.week&&!u.coins;roll(u,fresh?int(body.coins):u.coins);u.lessons=int(body.lessons);u.streak=int(body.streak);u.coins=int(body.coins);save();return [200,{}]}
     if(path==='link'){ // ilovani yuklab olish havolasi, faqat admin o'zgartiradi
       if(method==='GET'){const h=process.env.RAILWAY_PUBLIC_DOMAIN,site=h&&db.link?'https://'+h+'/':db.link||'';return [200,{url:isAdmin(user.id)?db.link||'':site,site}]}
@@ -63,8 +80,8 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
       return [200,{period:p,total:ids.length,me:item(user.id),users:ids.slice(0,60).map(item)}];
     }
     if(method==='GET'&&path==='users'){
-      const q=String(query.get('q')||'').toLowerCase(),{ids,ranks}=ranking();
-      return [200,{total:ids.length,me:card(user.id,user.id,ranks),users:ids.filter(id=>db.users[id].name.toLowerCase().includes(q)).slice(0,5000).map(id=>card(id,user.id,ranks))}];
+      const q=String(query.get('q')||'').toLowerCase().replace(/^@/,''),{ids,ranks}=ranking();
+      return [200,{total:ids.length,me:card(user.id,user.id,ranks),users:ids.filter(id=>db.users[id].name.toLowerCase().includes(q)||(db.users[id].username||'').includes(q)).slice(0,5000).map(id=>card(id,user.id,ranks))}];
     }
     if(method==='GET'&&path==='user'){
       const id=String(query.get('id'));
