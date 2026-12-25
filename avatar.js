@@ -77,10 +77,10 @@ async function onUpdate(x){
 
 // ---- server.js ga ulanish ----
 const social=require('./social.js')({DATA_DIR,ADMIN_ID,photoOf:id=>(list[id]&&list[id].url)||''});
-const helper=require('./helper.js')({DATA_DIR,ADMIN_ID,HOST:process.env.RAILWAY_PUBLIC_DOMAIN,userOf,tg:api});
+const helper=require('./helper.js')({DATA_DIR,ADMIN_ID,HOST:process.env.RAILWAY_PUBLIC_DOMAIN,userOf,tg:api,social});
 const site=require('./site.js')({DATA_DIR,ADMIN_ID,HOST:process.env.RAILWAY_PUBLIC_DOMAIN,userOf,api,social});
 const createServer=http.createServer;
-const call=require('./call.js')({userOf,social,photoOf:id=>(list[id]&&list[id].url)||''});
+const call=require('./call.js')({userOf,social,photoOf:id=>(list[id]&&list[id].url)||'',prepareRing:helper.prepareRing});
 social.live=call.count;
 // Har akkauntning coin, foiz, streak va natijalari alohida faylda (ilova birlashtirib yuboradi)
 const STATES=DATA_DIR+'/state';
