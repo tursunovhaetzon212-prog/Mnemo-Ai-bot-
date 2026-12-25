@@ -14,6 +14,12 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   const recent=new Map(),seen=new Map(); // seen: guruhni oxirgi ochgan vaqt (xabar o'qilgani uchun)
   const PIC=n=>DATA_DIR+'/gphoto_'+Number(n)+'.jpg';
   const drop=m=>{if(m.img)try{fs.unlinkSync(PIC(m.n))}catch(e){}};
+  // shaxsiy chat rasmlari: faqat yuboruvchi va oluvchi ko'ra oladi, 30 kundan keyin o'chadi
+  const DMPIC=n=>DATA_DIR+'/dm_'+Number(n)+'.jpg';
+  db.pics=db.pics||{};
+  const sweep=()=>{for(const [n,p] of Object.entries(db.pics))if(Date.now()-p.ts>30*864e5){delete db.pics[n];try{fs.unlinkSync(DMPIC(n))}catch(e){}}};
+  const jpeg=v=>{if(typeof v!=='string'||!v)return null;const b=Buffer.from(v,'base64');return b[0]===0xff&&b[1]===0xd8?b:false};
+  const inboxPut=(to,m)=>{const box=db.inbox[to]=own(db.inbox,to)||[];box.push(m);if(box.length>500)box.shift()};
   // hafta (dushanbadan) va oy kalitlari, Dushanbe vaqti (UTC+5)
   const keys=()=>{const d=new Date(Date.now()+5*3600e3);return {week:'w'+Math.floor((Math.floor(d.getTime()/864e5)+3)/7),month:'m'+d.getUTCFullYear()+'-'+d.getUTCMonth()}};
   // davr boshidagi coin: davr ichida topilgani = hozirgi - boshlang'ich
@@ -90,7 +96,8 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
       if(tooFast(user.id))return [429,{error:'Juda tez yozyapsiz, biroz kuting'}];
       const n=nextN();if(img)fs.writeFileSync(PIC(n),img);
       db.group.push({n,from:user.id,name:user.name,text:t,ts:Date.now(),...(img?{img:1}:{})});
-      db.group.splice(0,Math.max(0,db.group.length-200)).forEach(drop);save();return [200,{}];
+      db.group.splice(0,Math.max(0,db.group.length-200)).forEach(drop);save();
+      announce(user.id,user.name,t||'📷 Rasm');return [200,{}];
     }
     if(method==='GET'&&path==='group/photo'){
       const m=db.group.find(x=>x.n===Number(query.get('n'))&&x.img);
@@ -107,15 +114,24 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
       return [200,{}];
     }
     if(method==='POST'&&path==='send'){
-      const to=String(body.to),t=text(body.text),r=own(db.users,to);
+      const to=String(body.to),t=text(body.text),r=own(db.users,to),img=jpeg(body.img);
       if(!r||to===user.id)return [404,{error:'Foydalanuvchi topilmadi'}];
-      if(!t)return [400,{error:'Xabar bo\'sh'}];
+      if(img===false)return [400,{error:'Faqat rasm yuborish mumkin'}];
+      if(!t&&!img)return [400,{error:'Xabar bo\'sh'}];
       if(r.blocked.includes(user.id)||u.blocked.includes(to))return [403,{error:'Bu foydalanuvchiga yozib bo\'lmaydi'}];
       if(tooFast(user.id))return [429,{error:'Juda tez yozyapsiz, biroz kuting'}];
       const box=db.inbox[to]=own(db.inbox,to)||[];
       if(box.length>=300)return [429,{error:'Qabul qiluvchining qutisi to\'lgan'}];
-      const n=nextN();box.push({n,from:user.id,name:user.name,text:t,ts:Date.now()});save();return [200,{n}];
+      const n=nextN(),ts=Date.now();
+      if(img){sweep();fs.writeFileSync(DMPIC(n),img);db.pics[n]={from:user.id,to,ts}}
+      box.push({n,from:user.id,name:user.name,text:t,ts,...(img?{img:1}:{})});save();handle.notify(to,{type:'msg'});return [200,{n,ts}];
     }
+    if(method==='GET'&&path==='dm/photo'){
+      const n=Number(query.get('n')),p=own(db.pics,n);
+      if(!p||(p.from!==user.id&&p.to!==user.id))return [404,{error:'Rasm topilmadi'}];
+      try{return [200,{img:fs.readFileSync(DMPIC(n)).toString('base64')}]}catch(e){return [404,{error:'Rasm topilmadi'}]}
+    }
+    if(method==='POST'&&path==='call/decline'){handle.decline(user.id,String(body.from||''));return [200,{}]}
     if(method==='POST'&&path==='inbox'){
       const ack=Number(body.ack)||0,box=own(db.inbox,user.id)||[];
       const rest=box.filter(m=>m.n>ack);
@@ -128,7 +144,7 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   const handle=(req,res,user)=>{
     const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data))};
     const url=new URL(req.url,'http://x'),chunks=[];let size=0;
-    req.on('data',d=>{size+=d.length;if(size>(url.pathname==='/api/social/group'?600000:20000))return req.destroy();chunks.push(d)});
+    req.on('data',d=>{size+=d.length;if(size>(['/api/social/group','/api/social/send'].includes(url.pathname)?600000:20000))return req.destroy();chunks.push(d)});
     req.on('end',()=>{
       let body={};
       try{const s=Buffer.concat(chunks).toString();if(s)body=JSON.parse(s)||{}}catch(e){return send(400,{error:'JSON xato'})}
@@ -136,6 +152,22 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
       catch(e){console.log(e.stack);send(500,{error:'Server xatosi'})}
     });
   };
+  // guruhdagi hammaga (bloklaganlardan tashqari) xabar beriladi
+  const members=from=>Object.keys(db.users).filter(id=>id!==from&&!db.users[id].blocked.includes(from));
+  const announce=(from,name,t)=>{for(const id of members(from))handle.notify(id,{type:'group',from,name,text:t.slice(0,200)})};
+  handle.members=members;
+  handle.nameOf=id=>(own(db.users,id)||{}).name||'Talaba';
+  // call.js va avatar.js to'ldiradi
+  handle.notify=()=>{};handle.decline=()=>{};
+  // qo'ng'iroq yozuvi ikkala tomonning xabarlariga tushadi (davomiyligi bilan)
+  handle.callLog=(caller,callee,status,seconds)=>{
+    const ts=Date.now();
+    for(const [to,peer,mine] of [[caller,callee,true],[callee,caller,false]]){
+      inboxPut(to,{n:nextN(),from:peer,name:handle.nameOf(peer),text:'',ts,mine,call:{status,seconds}});handle.notify(to,{type:'msg'});
+    }
+    save();
+  };
+  handle.groupLog=(from,t)=>{const n=nextN();db.group.push({n,from,name:handle.nameOf(from),text:t,ts:Date.now()});db.group.splice(0,Math.max(0,db.group.length-200)).forEach(drop);save()};
   handle.can=(a,b)=>a!==b&&!!own(db.users,a)&&!!own(db.users,b)&&!db.users[a].blocked.includes(b)&&!db.users[b].blocked.includes(a);
   handle.topic=()=>db.pin?db.pin.text:'';
   handle.live=()=>0;
