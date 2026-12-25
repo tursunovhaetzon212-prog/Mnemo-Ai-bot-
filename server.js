@@ -182,7 +182,7 @@ async function chat(a,k,messages){
   if(!list.length||list[list.length-1].role!=='user')throw new Fail(400,'Savol yozing');
   quota(a);
   const s=await summary(k,'',false);
-  return gemini({systemInstruction:{parts:[{text:'Sen Mnemo AI platformasidagi sabrli ustozsan. Faqat quyidagi dars va uning mavzusi bo\'yicha javob ber; boshqa mavzu so\'ralsa, muloyimlik bilan darsga qaytar. Foydalanuvchi yozgan tilda, sodda va qisqa tushuntir, kerak bo\'lsa misol keltir. Bilmasang, ochiq ayt.\n\nDARS KONSPEKTI:\n'+s}]},contents:list});
+  return gemini({systemInstruction:{parts:[{text:'Sen Mnemo AI platformasidagi sabrli ustozsan. Faqat quyidagi dars va uning mavzusi bo\'yicha javob ber; boshqa mavzu so\'ralsa, muloyimlik bilan darsga qaytar. Foydalanuvchi yozgan tilda, juda samimiy va emotsional ohangda (quvonib, ruhlantirib), sodda va qisqa tushuntir, kerak bo\'lsa misol keltir. Bilmasang, ochiq ayt.\n\nDARS KONSPEKTI:\n'+s}]},contents:list});
 }
 
 // ---------- Telegram ----------
@@ -238,7 +238,7 @@ go.onclick=async()=>{go.disabled=true;try{
 const q=new URLSearchParams(location.hash.slice(1)),mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}});
 const inp=new AudioContext({sampleRate:16000}),out=new AudioContext({sampleRate:24000});let at=0,playing=[];
 const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token='+encodeURIComponent(q.get('t')));ws.binaryType='arraybuffer';
-ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/${LIVE}',generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:'You are an English speaking partner. Learner CEFR level: '+q.get('l')+'. Speak at that level, ask one question at a time, gently correct mistakes.'}]}}}));
+ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/${LIVE}',generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:'You are an English speaking partner. Learner CEFR level: '+q.get('l')+'. Speak at that level, ask one question at a time, gently correct mistakes. Be very emotional, warm and expressive: show joy, surprise and encouragement in your voice. Understand any language the learner uses.'}]}}}));
 ws.onclose=()=>s.textContent='Suhbat tugadi';
 ws.onmessage=e=>{const m=JSON.parse(typeof e.data=='string'?e.data:new TextDecoder().decode(e.data));
 if(m.setupComplete){s.textContent='Gapiring…';const p=inp.createScriptProcessor(4096,1,1);inp.createMediaStreamSource(mic).connect(p);p.connect(inp.destination);
