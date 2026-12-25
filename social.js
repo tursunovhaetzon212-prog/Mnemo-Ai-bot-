@@ -13,11 +13,16 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   const isAdmin=id=>String(id)===String(ADMIN_ID);
   const recent=new Map(),seen=new Map(); // seen: guruhni oxirgi ochgan vaqt (xabar o'qilgani uchun)
   const PIC=n=>DATA_DIR+'/gphoto_'+Number(n)+'.jpg';
-  const drop=m=>{if(m.img)try{fs.unlinkSync(PIC(m.n))}catch(e){}};
+  const VOICE=n=>DATA_DIR+'/voice_'+Number(n)+'.m4a';
+  // m4a fayl ekanini va hajmini tekshirish
+  const m4a=v=>{if(typeof v!=='string'||!v)return null;const b=Buffer.from(v,'base64');return b.length<=420000&&b.toString('latin1',4,8)==='ftyp'?b:false};
+  const secs=v=>Math.max(1,Math.min(121,int(v)));
+  const readVoice=n=>{try{return [200,{voice:fs.readFileSync(VOICE(n)).toString('base64')}]}catch(e){return [404,{error:'Ovoz topilmadi'}]}};
+  const drop=m=>{if(m.voice)try{fs.unlinkSync(VOICE(m.n))}catch(e){};if(m.img)try{fs.unlinkSync(PIC(m.n))}catch(e){}};
   // shaxsiy chat rasmlari: faqat yuboruvchi va oluvchi ko'ra oladi, 30 kundan keyin o'chadi
   const DMPIC=n=>DATA_DIR+'/dm_'+Number(n)+'.jpg';
   db.pics=db.pics||{};
-  const sweep=()=>{for(const [n,p] of Object.entries(db.pics))if(Date.now()-p.ts>30*864e5){delete db.pics[n];try{fs.unlinkSync(DMPIC(n))}catch(e){}}};
+  const sweep=()=>{for(const [n,p] of Object.entries(db.pics))if(Date.now()-p.ts>30*864e5){delete db.pics[n];try{fs.unlinkSync(p.voice?VOICE(n):DMPIC(n))}catch(e){}}};
   const jpeg=v=>{if(typeof v!=='string'||!v)return null;const b=Buffer.from(v,'base64');return b[0]===0xff&&b[1]===0xd8?b:false};
   const inboxPut=(to,m)=>{const box=db.inbox[to]=own(db.inbox,to)||[];box.push(m);if(box.length>500)box.shift()};
   // hafta (dushanbadan) va oy kalitlari, Dushanbe vaqti (UTC+5)
@@ -87,17 +92,20 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
       return [200,{call:handle.live(),total:k.length,online:online.length,admin:isAdmin(user.id),pin:db.pin||null,
         faces:[...online,...k.filter(id=>!online.includes(id))].slice(0,3).map(id=>({name:db.users[id].name,photo:photoOf(id)})),
         messages:db.group.filter(m=>!u.blocked.includes(m.from)).map(m=>{const s=own(db.users,m.from),mine=m.from===user.id;
-          return {n:m.n,from:m.from,name:(s||m).name,text:m.text,ts:m.ts,img:!!m.img,mine,read:mine&&read(m),streak:s?s.streak:0,top:m.from===top,photo:photoOf(m.from),canDelete:mine||isAdmin(user.id)}})}];
+          return {n:m.n,from:m.from,name:(s||m).name,text:m.text,ts:m.ts,img:!!m.img,voice:m.voice||0,mine,read:mine&&read(m),streak:s?s.streak:0,top:m.from===top,photo:photoOf(m.from),canDelete:mine||isAdmin(user.id)}})}];
     }
     if(method==='POST'&&path==='group'){
       const t=text(body.text),img=typeof body.img==='string'?Buffer.from(body.img,'base64'):null;
-      if(!t&&!img)return [400,{error:'Xabar bo\'sh'}];
+      const voice=m4a(body.voice);
+      if(voice===false)return [400,{error:'Ovozli xabar noto\'g\'ri yoki juda uzun'}];
+      if(!t&&!img&&!voice)return [400,{error:'Xabar bo\'sh'}];
       if(img&&!(img[0]===0xff&&img[1]===0xd8))return [400,{error:'Faqat rasm yuborish mumkin'}];
       if(tooFast(user.id))return [429,{error:'Juda tez yozyapsiz, biroz kuting'}];
       const n=nextN();if(img)fs.writeFileSync(PIC(n),img);
-      db.group.push({n,from:user.id,name:user.name,text:t,ts:Date.now(),...(img?{img:1}:{})});
+      if(voice)fs.writeFileSync(VOICE(n),voice);
+      db.group.push({n,from:user.id,name:user.name,text:t,ts:Date.now(),...(img?{img:1}:{}),...(voice?{voice:secs(body.sec)}:{})});
       db.group.splice(0,Math.max(0,db.group.length-200)).forEach(drop);save();
-      announce(user.id,user.name,t||'📷 Rasm');return [200,{}];
+      announce(user.id,user.name,t||(voice?'🎤 Ovozli xabar':'📷 Rasm'));return [200,{}];
     }
     if(method==='GET'&&path==='group/photo'){
       const m=db.group.find(x=>x.n===Number(query.get('n'))&&x.img);
@@ -106,7 +114,7 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
     }
     if(method==='POST'&&path==='group/pin'){
       if(!isAdmin(user.id))return [403,{error:'Faqat admin qadaydi'}];
-      const m=db.group.find(x=>x.n===body.n);db.pin=m?{n:m.n,text:m.text||'📷 Rasm'}:null;save();return [200,{}];
+      const m=db.group.find(x=>x.n===body.n);db.pin=m?{n:m.n,text:m.text||(m.voice?'🎤 Ovozli xabar':'📷 Rasm')}:null;save();return [200,{}];
     }
     if(method==='POST'&&path==='group/delete'){
       const gone=db.group.filter(m=>m.n===body.n&&(m.from===user.id||isAdmin(user.id)));
@@ -117,19 +125,30 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
       const to=String(body.to),t=text(body.text),r=own(db.users,to),img=jpeg(body.img);
       if(!r||to===user.id)return [404,{error:'Foydalanuvchi topilmadi'}];
       if(img===false)return [400,{error:'Faqat rasm yuborish mumkin'}];
-      if(!t&&!img)return [400,{error:'Xabar bo\'sh'}];
+      const voice=m4a(body.voice);
+      if(voice===false)return [400,{error:'Ovozli xabar noto\'g\'ri yoki juda uzun'}];
+      if(!t&&!img&&!voice)return [400,{error:'Xabar bo\'sh'}];
       if(r.blocked.includes(user.id)||u.blocked.includes(to))return [403,{error:'Bu foydalanuvchiga yozib bo\'lmaydi'}];
       if(tooFast(user.id))return [429,{error:'Juda tez yozyapsiz, biroz kuting'}];
       const box=db.inbox[to]=own(db.inbox,to)||[];
       if(box.length>=300)return [429,{error:'Qabul qiluvchining qutisi to\'lgan'}];
       const n=nextN(),ts=Date.now();
       if(img){sweep();fs.writeFileSync(DMPIC(n),img);db.pics[n]={from:user.id,to,ts}}
-      box.push({n,from:user.id,name:user.name,text:t,ts,...(img?{img:1}:{})});save();handle.notify(to,{type:'msg'});return [200,{n,ts}];
+      if(voice){sweep();fs.writeFileSync(VOICE(n),voice);db.pics[n]={from:user.id,to,ts,voice:1}}
+      box.push({n,from:user.id,name:user.name,text:t,ts,...(img?{img:1}:{}),...(voice?{voice:secs(body.sec)}:{})});save();handle.notify(to,{type:'msg'});return [200,{n,ts}];
     }
     if(method==='GET'&&path==='dm/photo'){
       const n=Number(query.get('n')),p=own(db.pics,n);
       if(!p||(p.from!==user.id&&p.to!==user.id))return [404,{error:'Rasm topilmadi'}];
       try{return [200,{img:fs.readFileSync(DMPIC(n)).toString('base64')}]}catch(e){return [404,{error:'Rasm topilmadi'}]}
+    }
+    if(method==='GET'&&path==='group/voice'){
+      const m=db.group.find(x=>x.n===Number(query.get('n'))&&x.voice);
+      return !m||u.blocked.includes(m.from)?[404,{error:'Ovoz topilmadi'}]:readVoice(m.n);
+    }
+    if(method==='GET'&&path==='dm/voice'){
+      const n=Number(query.get('n')),p=own(db.pics,n);
+      return !p||!p.voice||(p.from!==user.id&&p.to!==user.id)?[404,{error:'Ovoz topilmadi'}]:readVoice(n);
     }
     if(method==='POST'&&path==='call/decline'){handle.decline(user.id,String(body.from||''));return [200,{}]}
     if(method==='POST'&&path==='inbox'){
