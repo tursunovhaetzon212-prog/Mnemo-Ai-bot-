@@ -1,7 +1,7 @@
 // Qisqa video: kuniga 1 ta, faqat shaxsiy chat, olingach yoki 24 soatda o'chadi
 const fs=require('fs'),crypto=require('crypto');
 module.exports=({DATA_DIR,userOf,social})=>{
-  const DIR=DATA_DIR+'/video',LIST=DIR+'/list.json',MAX=15e6,ALL=200e6;fs.mkdirSync(DIR,{recursive:true});
+  const DIR=DATA_DIR+'/video',LIST=DIR+'/list.json',MAX=40e6,ALL=200e6;fs.mkdirSync(DIR,{recursive:true});
   let db={files:{},day:{}};try{db=JSON.parse(fs.readFileSync(LIST))}catch(e){}
   const save=()=>fs.writeFileSync(LIST,JSON.stringify(db));
   const drop=id=>{fs.rmSync(DIR+'/'+id,{force:true});delete db.files[id]};
