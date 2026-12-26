@@ -35,9 +35,9 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg,social})=>{
     const out=textOf(await gemini(CHAT_MODEL,{systemInstruction:{parts:[{text:FIX}]},contents:[{role:'user',parts:[{text}]}]})).replace(/\s+/g,' ').trim();
     return out&&out.length<=text.length*2+20&&out.length*2+20>=text.length?out:text;
   }
-  async function gemini(model,body){
+  async function gemini(model,body,ms=90000){
     if(!KEY)throw new Error('GEMINI_API_KEY yo\'q');
-    const r=await realFetch(`${GEMINI_BASE}/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':KEY},body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
+    const r=await realFetch(`${GEMINI_BASE}/v1beta/models/${model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':KEY},body:JSON.stringify(body),signal:AbortSignal.timeout(ms)});
     const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(model+' '+r.status+' '+((j.error&&j.error.message)||''));
     return (j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
@@ -157,6 +157,21 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,tg,social})=>{
     const t=textOf(await gemini(CHAT_MODEL,{contents:[{role:'user',parts}],...(!have&&yt?{generationConfig:{mediaResolution:'MEDIA_RESOLUTION_LOW'}}:{})}));
     if(!t)throw new Error('bo\'sh');
     notes[k]=t;write(NOTES,notes);return t;
+  }
+  // har darsga bitta test: birinchi so'ragan uchun tuziladi, keyin hammaga bepul
+  const QUIZ=DATA_DIR+'/quizzes.json',quizzes=load(QUIZ,{}),quizJobs={};
+  async function quiz(k,id){
+    if(quizzes[k]&&quizzes[k].length>=20)return quizzes[k];
+    return quizJobs[k]||(quizJobs[k]=(async()=>{
+      const notes=await notebook(k,id);if(!notes)return null;
+      const ask='Quyidagi dars konspekti asosida o\'zbek tilida 30 ta har xil test savoli tuz. Video berilgan bo\'lsa, uni boshidan oxirigacha ko\'rib, butun darsni qamra. Faqat darsdagi ma\'lumotdan so\'ra. Faqat JSON massiv qaytar: [{"q":"savol","o":["4 ta variant"],"a":to\'g\'ri variant indeksi 0-3,"e":"qisqa izoh"}]\n\n'+notes;
+      const l=(db&&db.courses||[]).flatMap(c=>Array.isArray(c.lessons)?c.lessons:[]).find(x=>keyOf(x)===k),yt=l&&ytId(l);
+      const parts=yt?[{file_data:{file_uri:'https://www.youtube.com/watch?v='+yt}},{text:ask}]:[{text:ask}];
+      const raw=textOf(await gemini(CHAT_MODEL,{contents:[{role:'user',parts}],generationConfig:{responseMimeType:'application/json',...(yt?{mediaResolution:'MEDIA_RESOLUTION_LOW'}:{})}},300000));
+      const list=JSON.parse(raw.replace(/^```(json)?|```$/g,'').trim()).filter(x=>x&&x.q&&Array.isArray(x.o)&&x.o.length===4&&[0,1,2,3].includes(x.a)).slice(0,30);
+      if(list.length<20)throw new Error('test bo\'sh');
+      quizzes[k]=list;write(QUIZ,quizzes);return list;
+    })().finally(()=>delete quizJobs[k]));
   }
 
   const TOOLS=[{functionDeclarations:[
@@ -313,6 +328,10 @@ else{talker();if(h.get('s'))transcriber(()=>{})}
     if(path==='/api/helper/notes'){
       const t=await notebook(String(u.searchParams.get('k')||''),id);
       return t?json(res,200,{summary:t}):json(res,404,{error:'Bu darsni AI ko\'ra olmaydi: YouTube havolasi yoki tushuntirish kerak'});
+    }
+    if(path==='/api/helper/test'){
+      const t=await quiz(String(u.searchParams.get('k')||''),id);
+      return t?json(res,200,{test:t}):json(res,404,{error:'Bu darsga test tuzib bo\'lmaydi: YouTube havolasi yoki tushuntirish kerak'});
     }
     if(path==='/api/helper/chat'&&req.method==='POST'){
       const text=String(body.text||'').trim().slice(0,2000),audio=String(body.audio||''),img=String(body.img||'');
