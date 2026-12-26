@@ -49,7 +49,7 @@ async function upload(H,old,meta,body){
 
 function files(){
   return fs.readdirSync(DATA_DIR,{recursive:true}).map(f=>f.split(path.sep).join('/'))
-    .filter(f=>!/\.tmp$|\.apk\.|^lost\+found|^backup-\d+\.json$/.test(f))
+    .filter(f=>!/\.tmp$|\.apk\.|^lost\+found|^video(\/|$)|^backup-\d+\.json$/.test(f))
     .filter(f=>{try{return fs.statSync(DATA_DIR+'/'+f).isFile()}catch(e){return false}});
 }
 
