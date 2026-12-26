@@ -83,6 +83,7 @@ const createServer=http.createServer;
 const call=require('./call.js')({userOf,social,photoOf:id=>(list[id]&&list[id].url)||'',prepareRing:helper.prepareRing});
 social.live=call.count;
 // Har akkauntning coin, foiz, streak va natijalari alohida faylda (ilova birlashtirib yuboradi)
+const video=require('./video.js')({DATA_DIR,userOf,social});
 const STATES=DATA_DIR+'/state';
 fs.mkdirSync(STATES,{recursive:true});
 function state(req,res){
@@ -104,6 +105,7 @@ function state(req,res){
 http.createServer=handler=>{const server=createServer.call(http,(req,res)=>{
   if(site.handle(req,res)||helper.handle(req,res))return;
   if(req.url.split('?')[0]==='/api/state')return state(req,res);
+  if(video(req,res))return;
   if(req.url.startsWith('/api/social/')){
     let user;
     try{user=userOf(req)}catch(e){console.log(e.message)}
