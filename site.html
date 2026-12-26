@@ -82,7 +82,7 @@ box.ontouchstart=e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY};
 box.ontouchend=e=>{if(sx===null)return;const x=e.changedTouches[0].clientX-sx,y=e.changedTouches[0].clientY-sy,m=big.classList.contains('turn')&&Math.abs(y)>Math.abs(x)?y:x;sx=null;if(Math.abs(m)>50)show(cur+(m<0?1:-1))};
 async function load(){try{const res=await fetch('/api/site',{cache:'no-store'});if(!res.ok)throw new Error('server '+res.status);const d=await res.json(),n=d.reviews.length;
  document.title=d.title;for(const k of ['title','subtitle'])$(k).textContent=d[k];$('desc').textContent=d.description;
- if(d.app)$('ver').textContent='Versiya '+(d.app.name||d.app.v)+' • '+(d.app.size/1048576).toFixed(1)+' MB • '+new Date(d.app.ts).toLocaleDateString('ru-RU');
+ if(d.app)$('ver').textContent='Versiya '+(d.app.name||d.app.v)+' • '+d.app.r+'-yangilanish • '+(d.app.size/1048576).toFixed(1)+' MB • '+new Date(d.app.ts).toLocaleDateString('ru-RU');
  if(!d.ready){$('get').textContent='Tez orada';$('get').removeAttribute('href')}
  $('stats').replaceChildren(...[[n?(d.reviews.reduce((a,r)=>a+r.stars,0)/n).toFixed(1)+' ★':'–',n+' ta baho'],[d.downloads,'yuklab olish'],['Android','platforma']].map(([a,b])=>{const e=el('div');e.append(el('b',a),el('small',b));return e}));
  $('shotbox').hidden=!d.shots.length;shots=d.shots;$('shots').replaceChildren(...d.shots.map(f=>{const i=new Image();i.src='/site-img/'+f;i.alt='Skrinshot';i.onclick=()=>{show(d.shots.indexOf(f));box.showModal()};return i}));
