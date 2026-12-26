@@ -16,7 +16,10 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
 
   // admin ilovadan yuklagan APK (Railway diskida)
   const APK=DIR+'/app.apk',INFO=DIR+'/apk.json';
-  const apk=()=>{try{const i=JSON.parse(fs.readFileSync(INFO));return fs.existsSync(APK)?i:null}catch(e){return null}};
+  // r: server o'zi sanaydigan yangilanish raqami; sha: ilova "menda shu faylmi?" deb solishtiradi
+  const hash=f=>crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+  const apk=()=>{try{const i=JSON.parse(fs.readFileSync(INFO));if(!fs.existsSync(APK))return null;
+    if(!i.sha){i.sha=hash(APK);i.r=i.r||1;fs.writeFileSync(INFO,JSON.stringify(i))}return i}catch(e){return null}};
   function sendApk(res){
     res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive','Content-Disposition':'attachment; filename="MnemoAI.apk"','Content-Length':fs.statSync(APK).size,'Cache-Control':'no-store'});
     pipeline(fs.createReadStream(APK),res,()=>{});
@@ -27,7 +30,8 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
     if(!u||u.id!==String(ADMIN_ID))return fail(403,'Faqat admin');
     const v=Number(new URL(req.url,'http://x').searchParams.get('v'));
     if(!Number.isInteger(v)||v<1)return fail(400,'Versiya xato');
-    if(apk()&&v<=apk().v)return fail(409,'Serverda '+apk().v+'-versiya bor. versionCode ni oshirib qayta yig\'ing');
+    // Android eski versionCode'ni ustidan o'rnatmaydi; tengini o'rnatadi
+    if(apk()&&v<apk().v)return fail(409,'Serverda yangiroq versiya bor');
     const name=String(new URL(req.url,'http://x').searchParams.get('n')||'').replace(/[^\w. -]/g,'').slice(0,20);
     const tmp=APK+'.'+rnd(),out=fs.createWriteStream(tmp);let size=0;
     req.on('data',d=>{size+=d.length;if(size>1e8)req.destroy()});
@@ -35,7 +39,8 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
       try{
         const head=Buffer.alloc(2);if(!e){const fd=fs.openSync(tmp,'r');fs.readSync(fd,head,0,2,0);fs.closeSync(fd)}
         if(e||head.toString()!=='PK'){fs.rmSync(tmp,{force:true});if(!res.destroyed)json(res,400,{error:'APK qabul qilinmadi'});return}
-        fs.renameSync(tmp,APK);fs.writeFileSync(INFO,JSON.stringify({v,name,size,ts:Date.now()}));json(res,200,{v});
+        const sha=hash(tmp),old=apk(),r=old?(old.sha===sha?old.r:old.r+1):1;
+        fs.renameSync(tmp,APK);fs.writeFileSync(INFO,JSON.stringify({v,r,sha,name,size,ts:Date.now()}));json(res,200,{v,r});
       }catch(err){console.log('apk',err.message);json(res,500,{error:'Saqlab bo\'lmadi'})}
     });
   }
@@ -112,7 +117,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
       }
       else if(get&&p==='/api/site')json(res,200,pub());
       // ilovaning eng kichik ruxsat etilgan versiyasi (Railway: MIN_APP_VERSION)
-      else if(get&&p==='/api/version'){const i=apk()||{v:0,size:0};json(res,200,{min:Math.max(Number(process.env.MIN_APP_VERSION)||0,i.v),v:i.v,size:i.size})}
+      else if(get&&p==='/api/version'){const i=apk()||{v:0,size:0,r:0,sha:''};json(res,200,{min:Math.max(Number(process.env.MIN_APP_VERSION)||0,i.v),v:i.v,size:i.size,r:i.r,sha:i.sha},{'Cache-Control':'no-store'})}
       else if(get&&p==='/apk/latest'){if(apk())sendApk(res);else json(res,404,{error:'APK yo\'q'})}
       else if(req.method==='POST'&&p==='/api/apk')upload(req,res);
       else if(req.method==='POST'&&p.startsWith('/api/site/')){
@@ -136,7 +141,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
       const boss=String(m.from.id)===String(ADMIN_ID);
       if(boss&&m.text==='/sayt'){await api('sendMessage',{chat_id:m.chat.id,text:'Sayt sozlamalari (havola 5 daqiqa ishlaydi):',reply_markup:{inline_keyboard:[[{text:'⚙️ Admin oynasini ochish',url:adminLink()}]]}});return true}
       if(m.text==='/yuklab'){const i=apk();
-        await api('sendMessage',{chat_id:m.chat.id,text:i?`📦 Mnemo AI, ${i.name||i.v}-versiya (${(i.size/1048576).toFixed(1)} MB)`:'📦 Mnemo AI ilovasi',
+        await api('sendMessage',{chat_id:m.chat.id,text:i?`📦 Mnemo AI, ${i.name||i.v}-versiya, ${i.r}-yangilanish (${(i.size/1048576).toFixed(1)} MB)`:'📦 Mnemo AI ilovasi',
           reply_markup:{inline_keyboard:[[{text:'⬇️ Ilovani yuklab olish',url:`https://${HOST}/`}]]}});return true}
       if(!['/start','/start invite'].includes(m.text))return false;
       // ilovaga hali kirmagan adminning /start i server.js ga o'tadi
