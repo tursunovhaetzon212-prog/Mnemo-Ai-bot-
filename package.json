@@ -3,5 +3,5 @@
   "version": "1.0.0",
   "private": true,
   "engines": { "node": ">=22" },
-  "scripts": { "start": "node -r ./avatar.js server.js" }
+  "scripts": { "start": "node -r ./avatar.js -r ./backup.js server.js" }
 }
