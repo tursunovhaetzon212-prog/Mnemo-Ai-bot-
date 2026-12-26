@@ -14,7 +14,32 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
   const page=(res,f,type='text/html; charset=utf-8')=>{res.writeHead(200,{'Content-Type':type,'X-Content-Type-Options':'nosniff'});pipeline(fs.createReadStream(f),res,e=>{if(e)console.log('site',e.message)})};
   const raw=u=>u.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\//,'https://raw.githubusercontent.com/$1/');
 
+  // admin ilovadan yuklagan APK (Railway diskida)
+  const APK=DIR+'/app.apk',INFO=DIR+'/apk.json';
+  const apk=()=>{try{const i=JSON.parse(fs.readFileSync(INFO));return fs.existsSync(APK)?i:null}catch(e){return null}};
+  function sendApk(res){
+    res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive','Content-Disposition':'attachment; filename="MnemoAI.apk"','Content-Length':fs.statSync(APK).size,'Cache-Control':'no-store'});
+    pipeline(fs.createReadStream(APK),res,()=>{});
+  }
+  function upload(req,res){
+    let u;try{u=userOf(req)}catch(e){console.log(e.message)}
+    const fail=(s,error)=>{req.resume();json(res,s,{error})};
+    if(!u||u.id!==String(ADMIN_ID))return fail(403,'Faqat admin');
+    const v=Number(new URL(req.url,'http://x').searchParams.get('v'));
+    if(!Number.isInteger(v)||v<1)return fail(400,'Versiya xato');
+    if(apk()&&v<apk().v)return fail(409,'Serverda yangiroq versiya bor');
+    const tmp=APK+'.'+rnd(),out=fs.createWriteStream(tmp);let size=0;
+    req.on('data',d=>{size+=d.length;if(size>1e8)req.destroy()});
+    pipeline(req,out,e=>{
+      try{
+        const head=Buffer.alloc(2);if(!e){const fd=fs.openSync(tmp,'r');fs.readSync(fd,head,0,2,0);fs.closeSync(fd)}
+        if(e||head.toString()!=='PK'){fs.rmSync(tmp,{force:true});if(!res.destroyed)json(res,400,{error:'APK qabul qilinmadi'});return}
+        fs.renameSync(tmp,APK);fs.writeFileSync(INFO,JSON.stringify({v,size,ts:Date.now()}));json(res,200,{v});
+      }catch(err){console.log('apk',err.message);json(res,500,{error:'Saqlab bo\'lmadi'})}
+    });
+  }
   async function download(res){
+    if(apk()){db.downloads++;save();return sendApk(res)}
     const u=raw(social.link());
     if(!u)return json(res,404,{error:'APK havolasi hali qo\'yilmagan'});
     const r=await fetch(u);
@@ -65,7 +90,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
     else if(b.action==='delReview')db.reviews=db.reviews.filter(r=>r.id!==b.id);
     save();json(res,200,{});
   }
-  const pub=()=>({...db,reviews:db.reviews.map(({uid,...r})=>r),ready:!!social.link()});
+  const pub=()=>({...db,reviews:db.reviews.map(({uid,...r})=>r),ready:!!(apk()||social.link())});
 
   return {
     handle(req,res){
@@ -82,6 +107,10 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
           else json(res,404,{error:'Topilmadi'})}
       }
       else if(get&&p==='/api/site')json(res,200,pub());
+      // ilovaning eng kichik ruxsat etilgan versiyasi (Railway: MIN_APP_VERSION)
+      else if(get&&p==='/api/version'){const i=apk()||{v:0,size:0};json(res,200,{min:Math.max(Number(process.env.MIN_APP_VERSION)||0,i.v),v:i.v,size:i.size})}
+      else if(get&&p==='/apk/latest'){if(apk())sendApk(res);else json(res,404,{error:'APK yo\'q'})}
+      else if(req.method==='POST'&&p==='/api/apk')upload(req,res);
       else if(req.method==='POST'&&p.startsWith('/api/site/')){
         const chunks=[];let size=0;
         req.on('data',d=>{size+=d.length;if(size>8e6)return req.destroy();chunks.push(d)});
