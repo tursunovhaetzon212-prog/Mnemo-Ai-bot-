@@ -77,24 +77,45 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
           Promise.resolve(api('sendMessage',{chat_id:ADMIN_ID,text:'❌ '+error})).catch(x=>console.log('apk',x.message));
           return json(res,422,{error})}
         const r=old?old.r+1:1;
-        fs.renameSync(tmp,APK);fs.writeFileSync(INFO,JSON.stringify({v,r,sha,name,size,ts:Date.now()}));json(res,200,{v,r});
+        fs.renameSync(tmp,APK);fs.writeFileSync(INFO,JSON.stringify({v,r,sha,name,size,ts:Date.now()}));json(res,200,{v,r});announce().catch(e=>console.log('elon',e.message));
       }catch(err){console.log('apk',err.message);json(res,500,{error:'Saqlab bo\'lmadi'})}
     });
   }
   // bot APK'ni fayl qilib yuboradi (Telegram chegarasi 50 MB); bir marta yuklangach file_id qayta ishlatiladi
   const sent={};
-  async function sendFile(chat){
+  async function sendFile(chat,news){
     const i=apk(),say=text=>api('sendMessage',{chat_id:chat,text,reply_markup:{inline_keyboard:[[{text:'⬇️ Saytdan yuklab olish',url:`https://${HOST}/`}]]}});
-    if(!i||i.size>49e6)return say(i?'📦 APK Telegram uchun juda katta, saytdan yuklab oling.':'📦 APK hali yuklanmagan.');
-    const caption=`📦 Mnemo AI, ${i.name||i.v}-versiya, ${i.r}-yangilanish\nFaylni bosib o\'rnating.`;
+    const head=news?'🆕 Yangi yangilanish keldi! Yuklab oling.\n\n':'';
+    if(!i||i.size>49e6)return say(head+i?'📦 APK Telegram uchun juda katta, saytdan yuklab oling.':'📦 APK hali yuklanmagan.');
+    const caption=head+`📦 Mnemo AI, ${i.name||i.v}-versiya, ${i.r}-yangilanish\nFaylni bosib o\'rnating.`;
     let r=sent[i.sha]&&await api('sendDocument',{chat_id:chat,document:sent[i.sha],caption});
-    if(!r||!r.ok){
+    if(!r||(!r.ok&&r.error_code!==403&&!r.parameters?.retry_after)){
       const form=new FormData();form.append('chat_id',String(chat));form.append('caption',caption);
       form.append('document',new Blob([fs.readFileSync(APK)],{type:'application/vnd.android.package-archive'}),`MnemoAI-${i.r}.apk`);
       r=await api('sendDocument',form);
     }
-    if(!r.ok){console.log('sendDocument',r.description);return say('Faylni yuborib bo\'lmadi, saytdan yuklab oling.')}
-    sent[i.sha]=r.result.document.file_id;db.downloads++;save();
+    if(!r.ok){console.log('sendDocument',r.description);
+      if(r.parameters&&r.parameters.retry_after||r.error_code===403)return r;  // limit yoki bot bloklangan
+      return say('Faylni yuborib bo\'lmadi, saytdan yuklab oling.')}
+    sent[i.sha]=r.result.document.file_id;if(!news){db.downloads++;save()}
+    return r;
+  }
+  // botdan foydalanganlarning hammasi: akkauntlar va /start bosganlar
+  const remember=id=>{db.chats=db.chats||[];if(!db.chats.includes(String(id))){db.chats.push(String(id));save()}};
+  async function announce(){
+    const i=apk();if(!i)return;
+    let accounts={};try{accounts=JSON.parse(fs.readFileSync(DATA_DIR+'/db.json')).accounts||{}}catch(e){console.log('elon',e.message)}
+    let n=0;
+    for(const chat of new Set([...Object.keys(accounts),...(db.chats||[])])){
+      if(apk()?.r!==i.r)return;  // undan ham yangisi yuklandi, o'sha tarqatiladi
+      try{let r=await sendFile(chat,true);
+        const wait=r&&r.parameters&&r.parameters.retry_after;
+        if(wait){await new Promise(s=>setTimeout(s,wait*1000));r=await sendFile(chat,true)}
+        if(r&&r.ok)n++;
+      }catch(e){console.log('elon',chat,e.message)}
+      await new Promise(s=>setTimeout(s,100));  // Telegram tezlik chegarasi
+    }
+    console.log('elon yuborildi:',n);
   }
   const give=chat=>{sendFile(chat).catch(e=>console.log('bot apk',e.message))};  // boshqa xabarlarni kutdirmaydi
   async function download(res){
@@ -194,6 +215,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
       if(!m||!m.from||m.chat.type!=='private'||!HOST)return false;
       const boss=String(m.from.id)===String(ADMIN_ID);
       if(boss&&m.text==='/sayt'){await api('sendMessage',{chat_id:m.chat.id,text:'Sayt sozlamalari (havola 5 daqiqa ishlaydi):',reply_markup:{inline_keyboard:[[{text:'⚙️ Admin oynasini ochish',url:adminLink()}]]}});return true}
+      if(/^\/(start|yuklab)\b/.test(m.text||''))remember(m.from.id);
       if(m.text==='/yuklab'){give(m.chat.id);return true}
       if(!['/start','/start invite'].includes(m.text))return false;
       // ilovaga hali kirmagan adminning /start i server.js ga o'tadi
