@@ -97,9 +97,9 @@ async function run(){
     const here=new Set(local),gone=[...known.values()].filter(f=>!here.has(f.description));
     if(gone.length>5&&gone.length>known.size/2)console.log('DIQQAT: ko\'p fayl yo\'qolgan, Drive nusxasi saqlab qolindi');
     else for(const f of gone)await trash(H,f.id);
-    // eski .tar.gz arxivlar savatga
+    // yuklash muvaffaqiyatli tugagach, eski .tar.gz arxivlar butunlay o'chiriladi
     if(local.length)for(const f of await list(H,`'${root}' in parents and trashed=false`))
-      if(/^railway-.*\.tar\.gz$/.test(f.name))await trash(H,f.id);
+      if(/^railway-.*\.tar\.gz$/.test(f.name))await call(GOOGLE_API+'/drive/v3/files/'+f.id,{method:'DELETE',headers:H});
     if(sent)console.log('backup OK:',sent,'ta fayl');
     await apk(H,root,cache);
   }catch(e){
