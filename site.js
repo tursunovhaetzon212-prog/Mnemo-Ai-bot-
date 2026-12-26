@@ -85,7 +85,8 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
   const sent={};
   async function sendFile(chat,news){
     const i=apk(),say=text=>api('sendMessage',{chat_id:chat,text,reply_markup:{inline_keyboard:[[{text:'⬇️ Saytdan yuklab olish',url:`https://${HOST}/`}]]}});
-    const head=news?'🆕 Yangi yangilanish keldi! Yuklab oling.\n\n':'';
+    // 'back': ilovadan chiqib ketgan akkauntga qaytishga taklif
+    const head=news==='back'?'🎉 Yangi versiya keldi! Bu safar ancha yaxshiroq.\nIlovani o\'rnating, endi chiqib ketgingiz kelmaydi!\n\n':news?'🆕 Yangi yangilanish keldi! Yuklab oling.\n\n':'';
     if(!i||i.size>49e6)return say(head+i?'📦 APK Telegram uchun juda katta, saytdan yuklab oling.':'📦 APK hali yuklanmagan.');
     const caption=head+`📦 Mnemo AI, ${i.name||i.v}-versiya, ${i.r}-yangilanish\nFaylni bosib o\'rnating.`;
     let r=sent[i.sha]&&await api('sendDocument',{chat_id:chat,document:sent[i.sha],caption});
@@ -111,19 +112,23 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
   const remember=id=>{db.chats=db.chats||[];if(!db.chats.includes(String(id))){db.chats.push(String(id));save()}};
   async function announce(){
     const i=apk();if(!i)return;
-    let accounts={};try{accounts=JSON.parse(fs.readFileSync(DATA_DIR+'/db.json')).accounts||{}}catch(e){console.log('elon',e.message)}
-    let n=0;
+    let base={};try{base=JSON.parse(fs.readFileSync(DATA_DIR+'/db.json'))}catch(e){console.log('elon',e.message)}
+    const accounts=base.accounts||{},inside=new Set(Object.values(base.sessions||{}).map(s=>String(s.uid)));
+    let n=0,same=0;
     for(const chat of new Set([...Object.keys(accounts),...(db.chats||[])])){
+      if(chat===String(ADMIN_ID))continue;  // yuklagan odamning o'ziga yuborilmaydi
+      const news=accounts[chat]&&!inside.has(chat)?'back':true;  // chiqib ketganga boshqacha xabar
       if(apk()?.r!==i.r)return;  // undan ham yangisi yuklandi, o'sha tarqatiladi
-      if(db.have?.[chat]===i.sha)continue;  // unda aynan shu versiya turibdi
-      try{let r=await sendFile(chat,true);
+      if(db.have?.[chat]===i.sha){same++;continue}  // unda aynan shu versiya turibdi
+      try{let r=await sendFile(chat,news);
         const wait=r&&r.parameters&&r.parameters.retry_after;
-        if(wait){await new Promise(s=>setTimeout(s,wait*1000));r=await sendFile(chat,true)}
+        if(wait){await new Promise(s=>setTimeout(s,wait*1000));r=await sendFile(chat,news)}
         if(r&&r.ok)n++;
       }catch(e){console.log('elon',chat,e.message)}
       await new Promise(s=>setTimeout(s,100));  // Telegram tezlik chegarasi
     }
     console.log('elon yuborildi:',n);
+    await api('sendMessage',{chat_id:ADMIN_ID,text:`✅ ${i.r}-yangilanish yuklandi.\nXabar yuborildi: ${n} kishiga.\nShu versiya borligi uchun yuborilmadi: ${same} kishi.`});
   }
   const give=chat=>{sendFile(chat).catch(e=>console.log('bot apk',e.message))};  // boshqa xabarlarni kutdirmaydi
   async function download(res){
