@@ -1,21 +1,28 @@
 // Ilova sayti, admin oynasi, baholar, APK yuklash va botdagi /start tugmalari
 const fs=require('fs'),crypto=require('crypto'),{Readable,pipeline}=require('stream'),zlib=require('zlib');
-// APK ichidagi classes*.dex fayllari (APK bu oddiy zip)
-function dexOf(buf){
-  const end=buf.lastIndexOf(Buffer.from([0x50,0x4b,5,6]));if(end<0)return [];
+// APK bu oddiy zip: ichidagi fayllar ro'yxati
+function entries(buf){
+  const end=buf.lastIndexOf(Buffer.from([0x50,0x4b,5,6]));if(end<0)throw new Error('zip emas');
   const out=[];let p=buf.readUInt32LE(end+16);
   for(let i=buf.readUInt16LE(end+10);i>0;i--){
-    const method=buf.readUInt16LE(p+10),size=buf.readUInt32LE(p+20),n=buf.readUInt16LE(p+28),local=buf.readUInt32LE(p+42);
-    if(/^classes\d*\.dex$/.test(buf.toString('utf8',p+46,p+46+n))){
-      const at=local+30+buf.readUInt16LE(local+26)+buf.readUInt16LE(local+28),data=buf.subarray(at,at+size);
-      out.push(method===8?zlib.inflateRawSync(data,{maxOutputLength:1e8}):data);
-    }
+    const n=buf.readUInt16LE(p+28);
+    out.push({name:buf.toString('utf8',p+46,p+46+n),method:buf.readUInt16LE(p+10),crc:buf.readUInt32LE(p+16),size:buf.readUInt32LE(p+20),len:buf.readUInt32LE(p+24),local:buf.readUInt32LE(p+42)});
     p+=46+n+buf.readUInt16LE(p+30)+buf.readUInt16LE(p+32);
   }
   return out;
 }
+function dexOf(buf){
+  return entries(buf).filter(e=>/^classes\d*\.dex$/.test(e.name)).map(e=>{
+    const at=e.local+30+buf.readUInt16LE(e.local+26)+buf.readUInt16LE(e.local+28),data=buf.subarray(at,at+e.size);
+    return e.method===8?zlib.inflateRawSync(data,{maxOutputLength:1e8}):data;
+  });
+}
+// ilova mazmunining izi: imzo va qayta yig'ilgan vaqt hisobga olinmaydi
+function content(file){
+  try{return entries(fs.readFileSync(file)).filter(e=>!e.name.startsWith('META-INF/')).map(e=>e.name+':'+e.crc+':'+e.len).sort().join('|')}catch(e){return ''}
+}
 // yuklash tugmasi yoki yangilanish oynasi yo'q APK tarqalsa, keyin yangilab bo'lmay qoladi
-const NEEDED=[['Ilovaning yangi versiyasini yuklash','"Ilovaning yangi versiyasini yuklash" tugmasi'],['/api/apk?v=','APK yuklash kodi'],['/api/version','yangilanish oynasi']];
+const NEEDED=[['Ilovaning yangi versiyasini yuklash','"Ilovaning yangi versiyasini yuklash" tugmasi'],['/api/apk?v=','APK yuklash kodi'],['/api/version','yangilanish oynasi'],['mySha','yangi avtomatik yangilanish (v114 va undan keyingi)']];
 function missing(file){
   try{const dex=dexOf(fs.readFileSync(file));return NEEDED.filter(([s])=>!dex.some(d=>d.includes(s))).map(x=>x[1])}
   catch(e){console.log('apk',e.message);return ['o\'qiladigan dastur kodi']}
@@ -63,7 +70,13 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
         if(lost.length){fs.rmSync(tmp,{force:true});const error='APK qabul qilinmadi. Ichida yo\'q: '+lost.join(', ');
           Promise.resolve(api('sendMessage',{chat_id:ADMIN_ID,text:'❌ '+error})).catch(x=>console.log('apk',x.message));
           return json(res,422,{error})}
-        const sha=hash(tmp),old=apk(),r=old?(old.sha===sha?old.r:old.r+1):1;
+        const sha=hash(tmp),old=apk();
+        // aynan shu ilova serverda turgan bo'lsa, qabul qilinmaydi
+        if(old&&(old.sha===sha||(content(tmp)&&content(tmp)===content(APK)))){fs.rmSync(tmp,{force:true});
+          const error='Bu APK serverda allaqachon bor, hech narsa o\'zgarmagan. Yuklanmadi.';
+          Promise.resolve(api('sendMessage',{chat_id:ADMIN_ID,text:'❌ '+error})).catch(x=>console.log('apk',x.message));
+          return json(res,422,{error})}
+        const r=old?old.r+1:1;
         fs.renameSync(tmp,APK);fs.writeFileSync(INFO,JSON.stringify({v,r,sha,name,size,ts:Date.now()}));json(res,200,{v,r});
       }catch(err){console.log('apk',err.message);json(res,500,{error:'Saqlab bo\'lmadi'})}
     });
@@ -157,7 +170,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
       }
       else if(get&&p==='/api/site')json(res,200,pub());
       // ilovaning eng kichik ruxsat etilgan versiyasi (Railway: MIN_APP_VERSION)
-      else if(get&&p==='/api/version'){const i=apk()||{v:0,size:0,r:0,sha:''};json(res,200,{min:Math.max(Number(process.env.MIN_APP_VERSION)||0,i.v),v:i.v,size:i.size,r:i.r,sha:i.sha},{'Cache-Control':'no-store'})}
+      else if(get&&p==='/api/version'){const i=apk()||{v:0,size:0,r:0,sha:''};json(res,200,{min:Math.max(Number(process.env.MIN_APP_VERSION)||0,i.v),v:i.v,size:i.size,r:i.r,sha:i.sha,ts:i.ts||0},{'Cache-Control':'no-store'})}
       else if(get&&p==='/apk/latest'){if(apk())sendApk(res);else json(res,404,{error:'APK yo\'q'})}
       else if(req.method==='POST'&&p==='/api/apk')upload(req,res);
       else if(req.method==='POST'&&p.startsWith('/api/site/')){
