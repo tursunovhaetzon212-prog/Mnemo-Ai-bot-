@@ -31,21 +31,15 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
   const roll=(u,start)=>{const k=keys();for(const p of ['week','month'])if(!u[p]||u[p].key!==k[p])u[p]={key:k[p],base:start}};
   const gain=(u,p)=>p==='all'?u.coins:u[p]&&u[p].key===keys()[p]?Math.max(0,u.coins-u[p].base):0;
   const tooFast=id=>{const now=Date.now(),a=(recent.get(id)||[]).filter(t=>now-t<60000);a.push(now);recent.set(id,a);return a.length>20};
-  // @username: lotin kichik harflari, raqam va "_", takrorlanmaydi
-  const LAT={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'yo',ж:'j',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'x',ц:'ts',ч:'ch',ш:'sh',щ:'sh',ы:'i',э:'e',ю:'yu',я:'ya',ғ:'g',қ:'q',ҳ:'h',ҷ:'j',ӣ:'i',ӯ:'o',ў:'o'};
+  // @username: foydalanuvchi o'zi yozadi, takrorlanmaydi
   const taken=(n,id)=>Object.keys(db.users).some(k=>k!==id&&db.users[k].username===n);
-  const giveName=id=>{
-    const u=db.users[id];if(u.username)return false;
-    let base=[...String(u.name||'').toLowerCase()].map(c=>LAT[c]!==undefined?LAT[c]:c).join('').replace(/[^a-z0-9]+/g,'_').replace(/^[^a-z]+|_+$/g,'').slice(0,16);
-    if(base.length<4)base=base?base+'_user':'user';
-    let n=base,i=1;while(taken(n,id))n=base+ ++i;
-    u.username=n;return true;
-  };
-  if(Object.keys(db.users).map(giveName).some(Boolean))save();
+  // oldin avtomatik berilgan nomlarni o'chirish
+  let auto=false;for(const u of Object.values(db.users))if(u.username&&!u.chosen){delete u.username;auto=true}
+  if(auto)save();
   const me=user=>{
     let u=own(db.users,user.id);
     if(!u)u=db.users[user.id]={lessons:0,streak:0,coins:0,follows:[],blocked:[],seen:0};
-    u.name=user.name;if(giveName(user.id))save();return u;
+    u.name=user.name;return u;
   };
   const score=u=>u.lessons*20+u.streak*10+u.coins;
   function card(id,viewer,ranks){
@@ -63,7 +57,7 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
       const n=String(body.username||'').trim().replace(/^@/,'').toLowerCase();
       if(!/^[a-z][a-z0-9_]{3,19}$/.test(n))return [400,{error:'4–20 ta lotin harfi, raqam yoki _ bo\'lsin, harf bilan boshlansin'}];
       if(taken(n,user.id))return [409,{error:'Bu username band'}];
-      u.username=n;save();return [200,{username:n}];
+      u.username=n;u.chosen=1;save();return [200,{username:n}];
     }
     if(method==='POST'&&path==='me'){const fresh=!u.week&&!u.coins;roll(u,fresh?int(body.coins):u.coins);u.lessons=int(body.lessons);u.streak=int(body.streak);u.coins=int(body.coins);save();return [200,{}]}
     if(path==='link'){ // ilovani yuklab olish havolasi, faqat admin o'zgartiradi
@@ -184,6 +178,9 @@ module.exports=({DATA_DIR,ADMIN_ID,photoOf})=>{
     req.on('end',()=>{
       let body={};
       try{const s=Buffer.concat(chunks).toString();if(s)body=JSON.parse(s)||{}}catch(e){return send(400,{error:'JSON xato'})}
+      // eski ilovalar (X-App yubormaydi) xabarda yangilash havolasini ko'radi
+      const h=req.headers||{},min=Number(process.env.MIN_APP_VERSION)||0;
+      if(min&&Number(h['x-app']||0)<min)return send(426,{error:'Ilova eskirdi. Yangilang: https://'+h.host+'/app?update=1'});
       try{send(...run(req.method,url.pathname.slice('/api/social/'.length),url.searchParams,body,user))}
       catch(e){console.log(e.stack);send(500,{error:'Server xatosi'})}
     });
