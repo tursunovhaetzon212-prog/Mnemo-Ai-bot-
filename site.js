@@ -27,14 +27,15 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
     if(!u||u.id!==String(ADMIN_ID))return fail(403,'Faqat admin');
     const v=Number(new URL(req.url,'http://x').searchParams.get('v'));
     if(!Number.isInteger(v)||v<1)return fail(400,'Versiya xato');
-    if(apk()&&v<apk().v)return fail(409,'Serverda yangiroq versiya bor');
+    if(apk()&&v<=apk().v)return fail(409,'Serverda '+apk().v+'-versiya bor. versionCode ni oshirib qayta yig\'ing');
+    const name=String(new URL(req.url,'http://x').searchParams.get('n')||'').replace(/[^\w. -]/g,'').slice(0,20);
     const tmp=APK+'.'+rnd(),out=fs.createWriteStream(tmp);let size=0;
     req.on('data',d=>{size+=d.length;if(size>1e8)req.destroy()});
     pipeline(req,out,e=>{
       try{
         const head=Buffer.alloc(2);if(!e){const fd=fs.openSync(tmp,'r');fs.readSync(fd,head,0,2,0);fs.closeSync(fd)}
         if(e||head.toString()!=='PK'){fs.rmSync(tmp,{force:true});if(!res.destroyed)json(res,400,{error:'APK qabul qilinmadi'});return}
-        fs.renameSync(tmp,APK);fs.writeFileSync(INFO,JSON.stringify({v,size,ts:Date.now()}));json(res,200,{v});
+        fs.renameSync(tmp,APK);fs.writeFileSync(INFO,JSON.stringify({v,name,size,ts:Date.now()}));json(res,200,{v});
       }catch(err){console.log('apk',err.message);json(res,500,{error:'Saqlab bo\'lmadi'})}
     });
   }
@@ -90,7 +91,10 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
     else if(b.action==='delReview')db.reviews=db.reviews.filter(r=>r.id!==b.id);
     save();json(res,200,{});
   }
-  const pub=()=>({...db,reviews:db.reviews.map(({uid,...r})=>r),ready:!!(apk()||social.link())});
+  const pub=()=>({...db,reviews:db.reviews.map(({uid,...r})=>r),ready:!!(apk()||social.link()),app:apk()});
+
+  // bot menyusida /yuklab doim ko'rinib turadi
+  if(HOST)Promise.resolve(api('setMyCommands',{commands:[{command:'start',description:'Boshlash'},{command:'yuklab',description:'Ilovani yuklab olish'}]})).catch(e=>console.log('site',e.message));
 
   return {
     handle(req,res){
@@ -131,6 +135,9 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
       if(!m||!m.from||m.chat.type!=='private'||!HOST)return false;
       const boss=String(m.from.id)===String(ADMIN_ID);
       if(boss&&m.text==='/sayt'){await api('sendMessage',{chat_id:m.chat.id,text:'Sayt sozlamalari (havola 5 daqiqa ishlaydi):',reply_markup:{inline_keyboard:[[{text:'⚙️ Admin oynasini ochish',url:adminLink()}]]}});return true}
+      if(m.text==='/yuklab'){const i=apk();
+        await api('sendMessage',{chat_id:m.chat.id,text:i?`📦 Mnemo AI, ${i.name||i.v}-versiya (${(i.size/1048576).toFixed(1)} MB)`:'📦 Mnemo AI ilovasi',
+          reply_markup:{inline_keyboard:[[{text:'⬇️ Ilovani yuklab olish',url:`https://${HOST}/`}]]}});return true}
       if(!['/start','/start invite'].includes(m.text))return false;
       // ilovaga hali kirmagan adminning /start i server.js ga o'tadi
       if(boss){let s={};try{s=JSON.parse(fs.readFileSync(DATA_DIR+'/db.json')).sessions||{}}catch(e){}
