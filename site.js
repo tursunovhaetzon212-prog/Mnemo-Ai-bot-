@@ -100,6 +100,13 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
     sent[i.sha]=r.result.document.file_id;if(!news){db.downloads++;save()}
     return r;
   }
+  // ilova o'zidagi APK izini aytadi: kimda qaysi versiya turgani akkaunt (Telegram ID) bo'yicha saqlanadi
+  function have(req){
+    const sha=String(req.headers['x-sha']||'');if(!/^[a-f0-9]{64}$/.test(sha))return;
+    let u;try{u=userOf(req)}catch(e){return console.log('have',e.message)}
+    if(!u)return;db.have=db.have||{};
+    if(db.have[u.id]!==sha){db.have[u.id]=sha;save()}
+  }
   // botdan foydalanganlarning hammasi: akkauntlar va /start bosganlar
   const remember=id=>{db.chats=db.chats||[];if(!db.chats.includes(String(id))){db.chats.push(String(id));save()}};
   async function announce(){
@@ -108,6 +115,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
     let n=0;
     for(const chat of new Set([...Object.keys(accounts),...(db.chats||[])])){
       if(apk()?.r!==i.r)return;  // undan ham yangisi yuklandi, o'sha tarqatiladi
+      if(db.have?.[chat]===i.sha)continue;  // unda aynan shu versiya turibdi
       try{let r=await sendFile(chat,true);
         const wait=r&&r.parameters&&r.parameters.retry_after;
         if(wait){await new Promise(s=>setTimeout(s,wait*1000));r=await sendFile(chat,true)}
@@ -191,7 +199,7 @@ module.exports=({DATA_DIR,ADMIN_ID,HOST,userOf,api,social})=>{
       }
       else if(get&&p==='/api/site')json(res,200,pub());
       // ilovaning eng kichik ruxsat etilgan versiyasi (Railway: MIN_APP_VERSION)
-      else if(get&&p==='/api/version'){const i=apk()||{v:0,size:0,r:0,sha:''};json(res,200,{min:Math.max(Number(process.env.MIN_APP_VERSION)||0,i.v),v:i.v,size:i.size,r:i.r,sha:i.sha,ts:i.ts||0},{'Cache-Control':'no-store'})}
+      else if(get&&p==='/api/version'){have(req);const i=apk()||{v:0,size:0,r:0,sha:''};json(res,200,{min:Math.max(Number(process.env.MIN_APP_VERSION)||0,i.v),v:i.v,size:i.size,r:i.r,sha:i.sha,ts:i.ts||0},{'Cache-Control':'no-store'})}
       else if(get&&p==='/apk/latest'){if(apk())sendApk(res);else json(res,404,{error:'APK yo\'q'})}
       else if(req.method==='POST'&&p==='/api/apk')upload(req,res);
       else if(req.method==='POST'&&p.startsWith('/api/site/')){
