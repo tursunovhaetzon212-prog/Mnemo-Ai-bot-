@@ -38,7 +38,7 @@ h2{font-size:19px;color:#fff;text-shadow:0 0 18px #9d7bff}p,small{color:#dcd8ff}
 <a href="https://t.me/shukrullomakhkamov" target="_blank" rel="noopener" aria-label="Telegram: @shukrullomakhkamov"><svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M21.9 4.3 18.7 19.6c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.200 13.3l-4.800-1.5c-1-.3-1.100-1 .2-1.5L20.500 3c.9-.3 1.600.2 1.400 1.300z"/></svg></a>
 <a href="https://t.me/pifagor_bobo_bot" target="_blank" rel="noopener" aria-label="Bot: @pifagor_bobo_bot"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M2 13v3M22 13v3M9 13v2M15 13v2"/><circle cx="12" cy="3.500" r="1"/></svg></a>
 </nav>
-<header><img id="icon" src="/site-img/icon" alt="Ilova ikonkasi"><div><h1 id="title">Mnemo AI</h1><p id="subtitle"></p><a class="btn" id="get" href="/download">Yuklab olish</a><p><small>Android uchun APK</small></p></div></header>
+<header><img id="icon" src="/site-img/icon" alt="Ilova ikonkasi"><div><h1 id="title">Mnemo AI</h1><p id="subtitle"></p><a class="btn" id="get" href="/download">Yuklab olish</a><p><small id="ver">Android uchun APK</small></p></div></header>
 <section id="stats"></section><section id="shotbox" hidden><h2>Skrinshotlar</h2><div id="shots"></div></section>
 <section><h2>Ilovada nimalar bor</h2><div id="feat">
 <div style="--c:#12c8ff"><img src="/site-img/a-book" alt=""><b>Video darslar</b><small>Ko‘rib coin yig‘ing</small></div>
@@ -82,6 +82,7 @@ box.ontouchstart=e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY};
 box.ontouchend=e=>{if(sx===null)return;const x=e.changedTouches[0].clientX-sx,y=e.changedTouches[0].clientY-sy,m=big.classList.contains('turn')&&Math.abs(y)>Math.abs(x)?y:x;sx=null;if(Math.abs(m)>50)show(cur+(m<0?1:-1))};
 async function load(){try{const res=await fetch('/api/site',{cache:'no-store'});if(!res.ok)throw new Error('server '+res.status);const d=await res.json(),n=d.reviews.length;
  document.title=d.title;for(const k of ['title','subtitle'])$(k).textContent=d[k];$('desc').textContent=d.description;
+ if(d.app)$('ver').textContent='Versiya '+(d.app.name||d.app.v)+' • '+(d.app.size/1048576).toFixed(1)+' MB • '+new Date(d.app.ts).toLocaleDateString('ru-RU');
  if(!d.ready){$('get').textContent='Tez orada';$('get').removeAttribute('href')}
  $('stats').replaceChildren(...[[n?(d.reviews.reduce((a,r)=>a+r.stars,0)/n).toFixed(1)+' ★':'–',n+' ta baho'],[d.downloads,'yuklab olish'],['Android','platforma']].map(([a,b])=>{const e=el('div');e.append(el('b',a),el('small',b));return e}));
  $('shotbox').hidden=!d.shots.length;shots=d.shots;$('shots').replaceChildren(...d.shots.map(f=>{const i=new Image();i.src='/site-img/'+f;i.alt='Skrinshot';i.onclick=()=>{show(d.shots.indexOf(f));box.showModal()};return i}));
